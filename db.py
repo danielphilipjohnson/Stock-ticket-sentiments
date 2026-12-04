@@ -48,6 +48,19 @@ CREATE TABLE IF NOT EXISTS fundamentals (
     analyst_rating TEXT,
     raw_json TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS clean_articles (
+    id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES articles(id),
+    ticker TEXT NOT NULL,
+    source TEXT,
+    url_norm TEXT NOT NULL,
+    published_at TEXT,
+    headline_clean TEXT NOT NULL,
+    content_clean TEXT,
+    text TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    cleaned_at TEXT NOT NULL
+);
 """
 
 
