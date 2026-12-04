@@ -67,3 +67,16 @@ python report.py --watchlist                  # one report per watchlist ticker
 Read-only against the scoring tables. Numeric score for charts: positive = +1,
 neutral = 0, negative = -1 (reused by Part 5). Charts need matplotlib
 (Agg backend, headless); without it the markdown report is still written.
+
+## Part 5 usage
+
+```bash
+python sentiment.py --all                       # both models must have scored first
+python compare_models.py                       # reports/model_comparison_<date>.md + confusion PNG
+python compare_models.py --sample 20 --ticker SLGL
+```
+
+Read-only against `sentiment_scores`: agreement rate, strong-disagreement rate,
+3x2 confusion matrix (distilbert has no neutral), per-model stats, and the
+disagreement table sorted by |delta| then confidence gap. `--sample` uses a
+fixed seed so runs are comparable.
