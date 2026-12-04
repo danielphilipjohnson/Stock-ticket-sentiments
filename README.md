@@ -80,3 +80,17 @@ Read-only against `sentiment_scores`: agreement rate, strong-disagreement rate,
 3x2 confusion matrix (distilbert has no neutral), per-model stats, and the
 disagreement table sorted by |delta| then confidence gap. `--sample` uses a
 fixed seed so runs are comparable.
+
+## Part 6 usage
+
+```bash
+python analyze.py SLGL                  # full chain: ingest -> content -> clean -> score -> report
+python analyze.py SLGL --force --limit 20 --model cardiffnlp
+python analyze.py SLGL --stages clean,score   # subset of stages
+python analyze.py --watchlist           # full chain over the default watchlist
+python analyze.py status                # DB health check (counts by status/model)
+```
+
+Thin orchestrator: runs the stage modules in fixed order, prints a banner per
+stage, and fails fast (earlier stages keep their committed work). Every stage
+is idempotent, so re-running only fills gaps.
