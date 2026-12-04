@@ -1,0 +1,32 @@
+# Stock-ticket-sentiments
+
+Ticker Sentiment Analyzer — scrape a stock's news headlines from finviz, run
+Hugging Face sentiment models locally, and produce a per-ticker sentiment
+report. All-local pipeline: web scraping → parsing → HF inference →
+aggregation → visualization.
+
+## Pipeline stages
+
+| Stage | File | Job |
+| --- | --- | --- |
+| Part 1 | `scrape.py` | finviz news list + article content → `data/sentiment.db` (SQLite) |
+| Part 2 | `clean.py` | clean & normalize stored content |
+| Part 3 | `sentiment.py` | score headlines/content with a HF sentiment model |
+| Part 4 | `report.py` | per-ticker charts + text summary |
+| Part 5 | `compare_models.py` | two-model disagreement table |
+| Part 6 | `analyze.py` | CLI entry point running the stages in order |
+
+## Part 1 usage
+
+```bash
+pip install -r requirements.txt
+python scrape.py ingest SLGL            # finviz news list -> SQLite (6h per-ticker cooldown)
+python scrape.py ingest SLGL --force    # bypass cooldown
+python scrape.py content --limit 20     # fetch pending article content
+python scrape.py run SLGL               # ingest + content pass
+python scrape.py watchlist              # ingest + content over the default watchlist
+python scrape.py status                 # DB summary
+```
+
+Raw scrapes are cached in `data/sentiment.db`; analysis stages read the DB
+and never re-scrape.
