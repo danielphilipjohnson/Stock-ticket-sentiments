@@ -1,11 +1,16 @@
 import re
 import urllib.error
 import urllib.request
+from datetime import datetime
 from urllib.parse import urljoin
+from zoneinfo import ZoneInfo
 
-from bs4 import BeautifulSoup
+try:
+    from bs4 import BeautifulSoup
+except ImportError:
+    raise SystemExit("beautifulsoup4 is required: pip install -r requirements.txt")
 
-from util import parse_finviz_date, utcnow
+from util import parse_finviz_date
 
 FINVIZ_QUOTE = "https://finviz.com/quote.ashx?t={ticker}"
 USER_AGENT = (
@@ -41,20 +46,26 @@ def http_get(url, timeout=REQUEST_TIMEOUT):
         raise FetchError(message=str(e)) from e
 
 
+def market_today():
+    return datetime.now(ZoneInfo("America/New_York")).date()
+
+
 def parse_news_table(html):
     soup = BeautifulSoup(html, "html.parser")
     table = soup.find("table", id="news-table")
     if table is None:
         return []
-    today = utcnow().date()
+    today = market_today()
     current_date = today
     rows = []
     for tr in table.find_all("tr"):
         tds = tr.find_all("td")
-        if len(tds) < 2:
+        if not tds:
             continue
         first = tds[0].get_text(strip=True)
         if _TIME_RE.match(first):
+            if len(tds) < 2:
+                continue
             published_time = first.upper().replace(" ", "")
             link = tds[1].find("a", href=True)
             if link is None:

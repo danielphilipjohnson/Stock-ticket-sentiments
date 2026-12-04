@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from util import utcnow
@@ -73,7 +73,6 @@ def within_cooldown(conn, ticker, cooldown_hours):
     last = last_run_at(conn, ticker)
     if not last:
         return False
-    from datetime import datetime
     last_dt = datetime.fromisoformat(last)
     return (utcnow() - last_dt) < timedelta(hours=cooldown_hours)
 

@@ -25,7 +25,7 @@ FIXTURE_HTML = """
   <tr><td>Dec-03-26</td><td></td></tr>
   <tr><td>09:30AM</td><td><a href="https://example.com/a1?utm_source=finviz&amp;id=1">First headline about markets</a> (Reuters)</td></tr>
   <tr><td>10:15AM</td><td><a href="https://example.com/a2">Second headline here</a> (Bloomberg)</td></tr>
-  <tr><td>Dec-04-26</td><td></td></tr>
+  <tr><td>Dec-04-26</td></tr>
   <tr><td>08:00AM</td><td><a href="https://news.site.example/a3#fragment">Third headline today</a> (AP)</td></tr>
 </table>
 </body></html>
@@ -248,6 +248,26 @@ class TestPhaseB(TempDbTestCase):
         self.assertEqual(row["status"], "pending")
         self.assertEqual(row["attempts"], 1)
 
+    def test_same_pass_duplicate_detected(self):
+        self._seed_article()
+        self.conn.execute(
+            "INSERT INTO articles (ticker, url, url_norm, headline, headline_hash, source,"
+            " published_date, published_time, discovered_at, status, attempts)"
+            " VALUES ('SLGL','https://example.com/a9','https://example.com/a9','Other headline',"
+            " 'y','AP','2026-12-04','09:00AM',?, 'pending', 0)",
+            (util.iso(util.utcnow()),),
+        )
+        self.conn.commit()
+        results = scrape.fetch_pending_content(
+            self.conn, limit=2, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (200, GOOD_ARTICLE_HTML),
+        )
+        self.assertEqual(results["success"], 1)
+        self.assertEqual(results["bad"], 1)
+        row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "bad")
+        self.assertEqual(row["last_error"], "duplicate")
+
     def test_pending_selection_respects_next_retry(self):
         self._seed_article()
         future = util.iso(util.utcnow() + timedelta(hours=2))
@@ -267,6 +287,21 @@ class TestCli(TempDbTestCase):
         self.conn.close()
         rc = scrape.main(["--db", self.db_path, "status"])
         self.assertEqual(rc, 0)
+
+    def test_ingest_continues_after_failed_ticker(self):
+        from unittest import mock
+        calls = []
+
+        def fake_ingest(conn, ticker, **kwargs):
+            calls.append(ticker)
+            if ticker == "BAD":
+                raise finviz.FetchError(status=403, message="Forbidden")
+            return {"ticker": ticker, "skipped": False, "new_articles": 3, "total_news": 3}
+
+        with mock.patch("scrape.ingest_ticker", side_effect=fake_ingest):
+            rc = scrape.main(["--db", self.db_path, "ingest", "BAD", "SLGL"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, ["BAD", "SLGL"])
 
 
 if __name__ == "__main__":
