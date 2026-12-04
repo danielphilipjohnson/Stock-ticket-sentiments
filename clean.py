@@ -111,15 +111,31 @@ def build_clean_articles(conn, text_source=TEXT_SOURCE, min_chars=MIN_TEXT_CHARS
         else:
             best[h] = cand
     kept = sorted(best.values(), key=lambda c: (c["published_at"] or "", c["article_id"]))
-    conn.execute("DELETE FROM clean_articles")
-    conn.executemany(
-        """INSERT INTO clean_articles
-           (article_id, ticker, source, url_norm, published_at, headline_clean,
-            content_clean, text, text_hash, cleaned_at)
-           VALUES (:article_id, :ticker, :source, :url_norm, :published_at, :headline_clean,
-                   :content_clean, :text, :text_hash, :cleaned_at)""",
-        [{**cand, "cleaned_at": cleaned_at} for cand in kept],
-    )
+    # Rebuild in place: keep existing ids so sentiment_scores.clean_id FKs stay
+    # valid (PRAGMA foreign_keys=ON would reject a plain DELETE + reinsert).
+    existing = {
+        row["article_id"]: row["id"]
+        for row in conn.execute("SELECT id, article_id FROM clean_articles").fetchall()
+    }
+    for cand in kept:
+        values = {**cand, "cleaned_at": cleaned_at}
+        if cand["article_id"] in existing:
+            conn.execute(
+                """UPDATE clean_articles SET ticker=:ticker, source=:source, url_norm=:url_norm,
+                   published_at=:published_at, headline_clean=:headline_clean,
+                   content_clean=:content_clean, text=:text, text_hash=:text_hash,
+                   cleaned_at=:cleaned_at WHERE id=:id""",
+                {**values, "id": existing[cand["article_id"]]},
+            )
+        else:
+            conn.execute(
+                """INSERT INTO clean_articles
+                   (article_id, ticker, source, url_norm, published_at, headline_clean,
+                    content_clean, text, text_hash, cleaned_at)
+                   VALUES (:article_id, :ticker, :source, :url_norm, :published_at, :headline_clean,
+                           :content_clean, :text, :text_hash, :cleaned_at)""",
+                values,
+            )
     conn.commit()
     return {"rows_in": len(rows), "rows_out": len(kept), "reasons": reasons}
 

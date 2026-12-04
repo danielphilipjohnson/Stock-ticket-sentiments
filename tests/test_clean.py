@@ -182,6 +182,22 @@ class TestBuildCleanArticles(TempDbTestCase):
         with self.assertRaises(ValueError):
             clean.build_clean_articles(self.conn, text_source="bogus")
 
+    def test_rebuild_preserves_ids_when_scores_exist(self):
+        seed_article(self.conn, "Markets rally as tech leads gains")
+        clean.build_clean_articles(self.conn)
+        clean_id = self.conn.execute("SELECT id FROM clean_articles").fetchone()["id"]
+        self.conn.execute(
+            "INSERT INTO sentiment_scores (clean_id, model, label, confidence, scored_at) VALUES (?,?,?,?,?)",
+            (clean_id, "cardiffnlp@3216a57", "positive", 0.9, util.iso(util.utcnow())),
+        )
+        self.conn.commit()
+        summary = clean.build_clean_articles(self.conn)
+        self.assertEqual(summary["rows_out"], 1)
+        row = self.conn.execute("SELECT id FROM clean_articles").fetchone()
+        self.assertEqual(row["id"], clean_id)
+        n = self.conn.execute("SELECT COUNT(*) n FROM sentiment_scores").fetchone()["n"]
+        self.assertEqual(n, 1)
+
     def test_cli(self):
         self.conn.close()
         seed_conn = db.get_conn(self.db_path)
