@@ -56,3 +56,14 @@ Scores land in `sentiment_scores` (`UNIQUE(clean_id, model)`, so re-runs never
 double-score). Model weights cache under `data/hf` (`HF_HOME`); revisions are
 pinned per model and stored in each row as `name@revision`. Long texts are
 truncated at 512 tokens (Part 2 contract).
+
+## Part 4 usage
+
+```bash
+python report.py --ticker SLGL                # reports/SLGL_<date>.md + 3 PNG charts
+python report.py --watchlist                  # one report per watchlist ticker
+```
+
+Read-only against the scoring tables. Numeric score for charts: positive = +1,
+neutral = 0, negative = -1 (reused by Part 5). Charts need matplotlib
+(Agg backend, headless); without it the markdown report is still written.
