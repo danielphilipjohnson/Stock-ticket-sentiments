@@ -1,0 +1,269 @@
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import scrape
+
+FIXTURE_HTML = """
+<html><body>
+<table class="snapshot-table2">
+  <tr><td>Price</td><td>$12.34</td><td>Target Price</td><td>$20.00</td></tr>
+  <tr><td>P/E</td><td>-</td><td>EPS (ttm)</td><td>-0.50</td></tr>
+</table>
+<div class="fullview-ratings-outer">Buy</div>
+<table id="news-table">
+  <tr><td>Dec-03-26</td><td></td></tr>
+  <tr><td>09:30AM</td><td><a href="https://example.com/a1?utm_source=finviz&amp;id=1">First headline about markets</a> (Reuters)</td></tr>
+  <tr><td>10:15AM</td><td><a href="https://example.com/a2">Second headline here</a> (Bloomberg)</td></tr>
+  <tr><td>Dec-04-26</td><td></td></tr>
+  <tr><td>08:00AM</td><td><a href="https://news.site.example/a3#fragment">Third headline today</a> (AP)</td></tr>
+</table>
+</body></html>
+"""
+
+GOOD_ARTICLE_HTML = (
+    "<html><body><article><p>" + ("The company reported strong quarterly results and said "
+    "that it expects growth to continue through the next fiscal year. " * 12) + "</p></article></body></html>"
+)
+PAYWALL_ARTICLE_HTML = (
+    "<html><body><article><p>" + ("Subscribe now to read the full story. " * 40) + "</p></article></body></html>"
+)
+SHORT_ARTICLE_HTML = "<html><body><p>Too short.</p></body></html>"
+NON_ENGLISH_ARTICLE_HTML = (
+    "<html><body><p>" + ("Der Markt ist heute stark gefallen und die Anleger sind nervös. " * 20) + "</p></body></html>"
+)
+
+
+def fake_finviz_fetcher(html=FIXTURE_HTML):
+    def fetch(url, timeout=scrape.REQUEST_TIMEOUT):
+        assert "finviz.com/quote.ashx" in url
+        return 200, html
+    return fetch
+
+
+class TempDbTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmp.name, "sentiment.db")
+        self.conn = scrape.get_conn(self.db_path)
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+
+class TestNormalization(unittest.TestCase):
+    def test_normalize_url_strips_tracking_and_fragment(self):
+        url = "HTTPS://Example.COM/a1?utm_source=finviz&id=1&fbclid=xyz#frag"
+        self.assertEqual(scrape.normalize_url(url), "https://example.com/a1?id=1")
+
+    def test_normalize_url_strips_trailing_slash(self):
+        self.assertEqual(scrape.normalize_url("https://example.com/a2/"), "https://example.com/a2")
+
+    def test_headline_hash_case_and_whitespace_insensitive(self):
+        self.assertEqual(
+            scrape.headline_hash("  Hello   World "),
+            scrape.headline_hash("hello world"),
+        )
+
+    def test_simhash_hamming(self):
+        a = "the quick brown fox jumps over the lazy dog near the river bank today"
+        b = "the quick brown fox jumps over the lazy dog near the river bank tomorrow"
+        c = "completely different text about quantum physics and astronomy research"
+        self.assertLessEqual(scrape.hamming(scrape.simhash(a), scrape.simhash(b)), 10)
+        self.assertGreater(scrape.hamming(scrape.simhash(a), scrape.simhash(c)), 10)
+
+
+class TestParsers(unittest.TestCase):
+    def test_parse_news_table(self):
+        rows = scrape.parse_news_table(FIXTURE_HTML)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[0]["published_date"], "2026-12-03")
+        self.assertEqual(rows[0]["published_time"], "09:30AM")
+        self.assertEqual(rows[0]["headline"], "First headline about markets")
+        self.assertEqual(rows[0]["source"], "Reuters")
+        self.assertEqual(rows[0]["url"], "https://example.com/a1?utm_source=finviz&id=1")
+        self.assertEqual(rows[2]["published_date"], "2026-12-04")
+        self.assertEqual(rows[2]["source"], "AP")
+
+    def test_parse_fundamentals(self):
+        fund = scrape.parse_fundamentals(FIXTURE_HTML)
+        self.assertEqual(fund["current_price"], 12.34)
+        self.assertEqual(fund["target_price"], 20.00)
+        self.assertEqual(fund["analyst_rating"], "Buy")
+
+
+class TestPhaseA(TempDbTestCase):
+    def test_ingest_inserts_and_records_run(self):
+        result = scrape.ingest_ticker(self.conn, "slgl", fetcher=fake_finviz_fetcher())
+        self.assertFalse(result["skipped"])
+        self.assertEqual(result["new_articles"], 3)
+        rows = self.conn.execute("SELECT * FROM articles ORDER BY id").fetchall()
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(r["status"] == "pending" for r in rows))
+        self.assertEqual(rows[0]["ticker"], "SLGL")
+        self.assertEqual(rows[0]["url_norm"], "https://example.com/a1?id=1")
+        runs = self.conn.execute("SELECT * FROM scrape_runs").fetchall()
+        self.assertEqual(len(runs), 1)
+        fund = self.conn.execute("SELECT * FROM fundamentals").fetchall()
+        self.assertEqual(len(fund), 1)
+        self.assertEqual(fund[0]["analyst_rating"], "Buy")
+
+    def test_cooldown_skips_and_force_rededupes(self):
+        scrape.ingest_ticker(self.conn, "SLGL", fetcher=fake_finviz_fetcher())
+        skipped = scrape.ingest_ticker(self.conn, "SLGL", fetcher=fake_finviz_fetcher())
+        self.assertTrue(skipped["skipped"])
+        forced = scrape.ingest_ticker(self.conn, "SLGL", force=True, fetcher=fake_finviz_fetcher())
+        self.assertFalse(forced["skipped"])
+        self.assertEqual(forced["new_articles"], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) n FROM articles").fetchone()["n"], 3)
+
+    def test_within_cooldown(self):
+        self.assertFalse(scrape.within_cooldown(self.conn, "SLGL", 6))
+        scrape.ingest_ticker(self.conn, "SLGL", fetcher=fake_finviz_fetcher())
+        self.assertTrue(scrape.within_cooldown(self.conn, "SLGL", 6))
+        self.conn.execute(
+            "UPDATE scrape_runs SET fetched_at=? WHERE ticker='SLGL'",
+            (scrape.iso(datetime.now(timezone.utc) - timedelta(hours=7)),),
+        )
+        self.conn.commit()
+        self.assertFalse(scrape.within_cooldown(self.conn, "SLGL", 6))
+
+
+class TestPhaseB(TempDbTestCase):
+    def _seed_article(self, url="https://example.com/a1?id=1"):
+        scrape.ingest_ticker(self.conn, "SLGL", fetcher=fake_finviz_fetcher())
+        self.conn.execute("DELETE FROM articles WHERE id != 1")
+        self.conn.execute(
+            "UPDATE articles SET url=?, url_norm=? WHERE id=1",
+            (url, scrape.normalize_url(url)),
+        )
+        self.conn.commit()
+
+    def test_good_content_success(self):
+        self._seed_article()
+        results = scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (200, GOOD_ARTICLE_HTML),
+        )
+        self.assertEqual(results["success"], 1)
+        row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "success")
+        self.assertIsNotNone(row["content"])
+        self.assertIsNotNone(row["content_hash"])
+        self.assertIsNotNone(row["content_scraped_at"])
+
+    def test_paywall_marked_bad_with_bad_content_row(self):
+        self._seed_article()
+        results = scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (200, PAYWALL_ARTICLE_HTML),
+        )
+        self.assertEqual(results["bad"], 1)
+        row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "bad")
+        bad = self.conn.execute("SELECT * FROM bad_content WHERE article_id=1").fetchall()
+        self.assertEqual(len(bad), 1)
+        self.assertTrue(bad[0]["reason"].startswith("paywall:"))
+        self.assertEqual(bad[0]["http_status"], 200)
+
+    def test_short_and_non_english_bad(self):
+        for html, reason_prefix in ((SHORT_ARTICLE_HTML, "too_short"), (NON_ENGLISH_ARTICLE_HTML, "non_english")):
+            with self.subTest(reason=reason_prefix):
+                conn = scrape.get_conn(self.db_path + f".{reason_prefix}")
+                scrape.ingest_ticker(conn, "SLGL", fetcher=fake_finviz_fetcher())
+                conn.execute("DELETE FROM articles WHERE id != 1")
+                conn.commit()
+                results = scrape.fetch_pending_content(
+                    conn, limit=1, sleep_per_domain=0,
+                    fetcher=lambda url, timeout=0, h=html: (200, h),
+                )
+                self.assertEqual(results["bad"], 1)
+                row = conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
+                self.assertEqual(row["status"], "bad")
+                self.assertTrue(row["last_error"].startswith(reason_prefix))
+                conn.close()
+
+    def test_duplicate_content_bad(self):
+        self._seed_article()
+        scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (200, GOOD_ARTICLE_HTML),
+        )
+        self.conn.execute(
+            "INSERT INTO articles (ticker, url, url_norm, headline, headline_hash, source,"
+            " published_date, published_time, discovered_at, status, attempts)"
+            " VALUES ('SLGL','https://example.com/a9','https://example.com/a9','Other headline',"
+            " 'x','AP','2026-12-04','09:00AM',?, 'pending', 0)",
+            (scrape.iso(scrape.utcnow()),),
+        )
+        self.conn.commit()
+        results = scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (200, GOOD_ARTICLE_HTML),
+        )
+        self.assertEqual(results["bad"], 1)
+        row = self.conn.execute("SELECT * FROM articles WHERE url_norm='https://example.com/a9'").fetchone()
+        self.assertEqual(row["status"], "bad")
+        self.assertEqual(row["last_error"], "duplicate")
+
+    def test_blocked_status_and_retry_backoff(self):
+        self._seed_article()
+        results = scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(scrape.FetchError(status=403, message="Forbidden")),
+        )
+        self.assertEqual(results["blocked"], 1)
+        row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "blocked")
+        self.assertEqual(row["attempts"], 1)
+        self.assertIsNotNone(row["next_retry_at"])
+
+        results = scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(scrape.FetchError(status=500, message="Server Error")),
+        )
+        self.assertEqual(results["retry"], 0)
+        row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "blocked")
+
+        self.conn.execute("UPDATE articles SET status='pending', next_retry_at=NULL, attempts=0 WHERE id=1")
+        self.conn.commit()
+        results = scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(scrape.FetchError(status=500, message="Server Error")),
+        )
+        self.assertEqual(results["retry"], 1)
+        row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "pending")
+        self.assertEqual(row["attempts"], 1)
+
+    def test_pending_selection_respects_next_retry(self):
+        self._seed_article()
+        future = scrape.iso(scrape.utcnow() + timedelta(hours=2))
+        self.conn.execute("UPDATE articles SET next_retry_at=? WHERE id=1", (future,))
+        self.conn.commit()
+        rows = self.conn.execute(
+            "SELECT id FROM articles WHERE status='pending' AND content IS NULL"
+            " AND (next_retry_at IS NULL OR next_retry_at <= ?)",
+            (scrape.iso(scrape.utcnow()),),
+        ).fetchall()
+        self.assertEqual(rows, [])
+
+
+class TestCli(TempDbTestCase):
+    def test_status_command(self):
+        scrape.ingest_ticker(self.conn, "SLGL", fetcher=fake_finviz_fetcher())
+        self.conn.close()
+        rc = scrape.main(["--db", self.db_path, "status"])
+        self.assertEqual(rc, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
