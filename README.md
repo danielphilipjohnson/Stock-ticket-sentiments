@@ -30,3 +30,14 @@ python scrape.py status                 # DB summary
 
 Raw scrapes are cached in `data/sentiment.db`; analysis stages read the DB
 and never re-scrape.
+
+## Part 2 usage
+
+```bash
+python clean.py                          # rebuild clean_articles from articles (idempotent)
+TEXT_SOURCE=content_first python clean.py  # score full content instead of headlines (default: headline)
+```
+
+`clean.py` prints rows in, rows out, and counts per filter reason
+(`too_short`, `duplicate`). `published_at` is stored as ISO UTC
+(finviz times are America/New_York).
