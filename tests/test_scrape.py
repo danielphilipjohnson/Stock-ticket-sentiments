@@ -8,7 +8,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import db
+import finviz
 import scrape
+import textutil
+import util
 
 FIXTURE_HTML = """
 <html><body>
@@ -41,7 +45,7 @@ NON_ENGLISH_ARTICLE_HTML = (
 
 
 def fake_finviz_fetcher(html=FIXTURE_HTML):
-    def fetch(url, timeout=scrape.REQUEST_TIMEOUT):
+    def fetch(url, timeout=finviz.REQUEST_TIMEOUT):
         assert "finviz.com/quote.ashx" in url
         return 200, html
     return fetch
@@ -51,7 +55,7 @@ class TempDbTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp.name, "sentiment.db")
-        self.conn = scrape.get_conn(self.db_path)
+        self.conn = db.get_conn(self.db_path)
 
     def tearDown(self):
         self.conn.close()
@@ -61,28 +65,28 @@ class TempDbTestCase(unittest.TestCase):
 class TestNormalization(unittest.TestCase):
     def test_normalize_url_strips_tracking_and_fragment(self):
         url = "HTTPS://Example.COM/a1?utm_source=finviz&id=1&fbclid=xyz#frag"
-        self.assertEqual(scrape.normalize_url(url), "https://example.com/a1?id=1")
+        self.assertEqual(textutil.normalize_url(url), "https://example.com/a1?id=1")
 
     def test_normalize_url_strips_trailing_slash(self):
-        self.assertEqual(scrape.normalize_url("https://example.com/a2/"), "https://example.com/a2")
+        self.assertEqual(textutil.normalize_url("https://example.com/a2/"), "https://example.com/a2")
 
     def test_headline_hash_case_and_whitespace_insensitive(self):
         self.assertEqual(
-            scrape.headline_hash("  Hello   World "),
-            scrape.headline_hash("hello world"),
+            textutil.headline_hash("  Hello   World "),
+            textutil.headline_hash("hello world"),
         )
 
     def test_simhash_hamming(self):
         a = "the quick brown fox jumps over the lazy dog near the river bank today"
         b = "the quick brown fox jumps over the lazy dog near the river bank tomorrow"
         c = "completely different text about quantum physics and astronomy research"
-        self.assertLessEqual(scrape.hamming(scrape.simhash(a), scrape.simhash(b)), 10)
-        self.assertGreater(scrape.hamming(scrape.simhash(a), scrape.simhash(c)), 10)
+        self.assertLessEqual(textutil.hamming(textutil.simhash(a), textutil.simhash(b)), 10)
+        self.assertGreater(textutil.hamming(textutil.simhash(a), textutil.simhash(c)), 10)
 
 
 class TestParsers(unittest.TestCase):
     def test_parse_news_table(self):
-        rows = scrape.parse_news_table(FIXTURE_HTML)
+        rows = finviz.parse_news_table(FIXTURE_HTML)
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0]["published_date"], "2026-12-03")
         self.assertEqual(rows[0]["published_time"], "09:30AM")
@@ -93,7 +97,7 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(rows[2]["source"], "AP")
 
     def test_parse_fundamentals(self):
-        fund = scrape.parse_fundamentals(FIXTURE_HTML)
+        fund = finviz.parse_fundamentals(FIXTURE_HTML)
         self.assertEqual(fund["current_price"], 12.34)
         self.assertEqual(fund["target_price"], 20.00)
         self.assertEqual(fund["analyst_rating"], "Buy")
@@ -125,15 +129,15 @@ class TestPhaseA(TempDbTestCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) n FROM articles").fetchone()["n"], 3)
 
     def test_within_cooldown(self):
-        self.assertFalse(scrape.within_cooldown(self.conn, "SLGL", 6))
+        self.assertFalse(db.within_cooldown(self.conn, "SLGL", 6))
         scrape.ingest_ticker(self.conn, "SLGL", fetcher=fake_finviz_fetcher())
-        self.assertTrue(scrape.within_cooldown(self.conn, "SLGL", 6))
+        self.assertTrue(db.within_cooldown(self.conn, "SLGL", 6))
         self.conn.execute(
             "UPDATE scrape_runs SET fetched_at=? WHERE ticker='SLGL'",
-            (scrape.iso(datetime.now(timezone.utc) - timedelta(hours=7)),),
+            (util.iso(datetime.now(timezone.utc) - timedelta(hours=7)),),
         )
         self.conn.commit()
-        self.assertFalse(scrape.within_cooldown(self.conn, "SLGL", 6))
+        self.assertFalse(db.within_cooldown(self.conn, "SLGL", 6))
 
 
 class TestPhaseB(TempDbTestCase):
@@ -142,7 +146,7 @@ class TestPhaseB(TempDbTestCase):
         self.conn.execute("DELETE FROM articles WHERE id != 1")
         self.conn.execute(
             "UPDATE articles SET url=?, url_norm=? WHERE id=1",
-            (url, scrape.normalize_url(url)),
+            (url, textutil.normalize_url(url)),
         )
         self.conn.commit()
 
@@ -176,7 +180,7 @@ class TestPhaseB(TempDbTestCase):
     def test_short_and_non_english_bad(self):
         for html, reason_prefix in ((SHORT_ARTICLE_HTML, "too_short"), (NON_ENGLISH_ARTICLE_HTML, "non_english")):
             with self.subTest(reason=reason_prefix):
-                conn = scrape.get_conn(self.db_path + f".{reason_prefix}")
+                conn = db.get_conn(self.db_path + f".{reason_prefix}")
                 scrape.ingest_ticker(conn, "SLGL", fetcher=fake_finviz_fetcher())
                 conn.execute("DELETE FROM articles WHERE id != 1")
                 conn.commit()
@@ -201,7 +205,7 @@ class TestPhaseB(TempDbTestCase):
             " published_date, published_time, discovered_at, status, attempts)"
             " VALUES ('SLGL','https://example.com/a9','https://example.com/a9','Other headline',"
             " 'x','AP','2026-12-04','09:00AM',?, 'pending', 0)",
-            (scrape.iso(scrape.utcnow()),),
+            (util.iso(util.utcnow()),),
         )
         self.conn.commit()
         results = scrape.fetch_pending_content(
@@ -217,7 +221,7 @@ class TestPhaseB(TempDbTestCase):
         self._seed_article()
         results = scrape.fetch_pending_content(
             self.conn, limit=1, sleep_per_domain=0,
-            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(scrape.FetchError(status=403, message="Forbidden")),
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(finviz.FetchError(status=403, message="Forbidden")),
         )
         self.assertEqual(results["blocked"], 1)
         row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
@@ -227,7 +231,7 @@ class TestPhaseB(TempDbTestCase):
 
         results = scrape.fetch_pending_content(
             self.conn, limit=1, sleep_per_domain=0,
-            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(scrape.FetchError(status=500, message="Server Error")),
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(finviz.FetchError(status=500, message="Server Error")),
         )
         self.assertEqual(results["retry"], 0)
         row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
@@ -237,7 +241,7 @@ class TestPhaseB(TempDbTestCase):
         self.conn.commit()
         results = scrape.fetch_pending_content(
             self.conn, limit=1, sleep_per_domain=0,
-            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(scrape.FetchError(status=500, message="Server Error")),
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(finviz.FetchError(status=500, message="Server Error")),
         )
         self.assertEqual(results["retry"], 1)
         row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()
@@ -246,13 +250,13 @@ class TestPhaseB(TempDbTestCase):
 
     def test_pending_selection_respects_next_retry(self):
         self._seed_article()
-        future = scrape.iso(scrape.utcnow() + timedelta(hours=2))
+        future = util.iso(util.utcnow() + timedelta(hours=2))
         self.conn.execute("UPDATE articles SET next_retry_at=? WHERE id=1", (future,))
         self.conn.commit()
         rows = self.conn.execute(
             "SELECT id FROM articles WHERE status='pending' AND content IS NULL"
             " AND (next_retry_at IS NULL OR next_retry_at <= ?)",
-            (scrape.iso(scrape.utcnow()),),
+            (util.iso(util.utcnow()),),
         ).fetchall()
         self.assertEqual(rows, [])
 
