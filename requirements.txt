@@ -2,5 +2,7 @@ beautifulsoup4>=4.12
 # Part 3+ (sentiment scoring); the rest of the pipeline stays stdlib-only:
 torch>=2.0
 transformers>=4.40
+# Part 4/5 charts (report.py degrades to markdown-only when absent):
+matplotlib>=3.8
 # optional, used for article text extraction when installed (stdlib fallback otherwise):
 # trafilatura>=1.8
