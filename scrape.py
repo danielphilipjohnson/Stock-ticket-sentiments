@@ -51,6 +51,7 @@ def fetch_pending_content(conn, limit=DEFAULT_CONTENT_LIMIT, fetcher=finviz.http
                           sleep_per_domain=1.0, now=None):
     now = now or utcnow()
     rows = db.select_pending(conn, iso(now), limit)
+    existing_hashes = list(db.success_content_hashes(conn))
     domain_last_fetch = {}
     results = {"success": 0, "bad": 0, "blocked": 0, "retry": 0}
     for row in rows:
@@ -71,11 +72,11 @@ def fetch_pending_content(conn, limit=DEFAULT_CONTENT_LIMIT, fetcher=finviz.http
             results["blocked" if new_status == "blocked" else "retry"] += 1
             continue
         text = textutil.extract_text(html)
-        reason = textutil.content_quality_reason(text, db.success_content_hashes(conn))
+        content_hash = f"{textutil.simhash(text):016x}"
+        reason = textutil.content_quality_reason(text, existing_hashes)
         if reason is None:
-            db.mark_content_success(
-                conn, row["id"], text, f"{textutil.simhash(text):016x}", iso(now), attempts,
-            )
+            db.mark_content_success(conn, row["id"], text, content_hash, iso(now), attempts)
+            existing_hashes.append(content_hash)
             results["success"] += 1
         else:
             db.mark_content_bad(
@@ -89,10 +90,14 @@ def fetch_pending_content(conn, limit=DEFAULT_CONTENT_LIMIT, fetcher=finviz.http
 def cmd_ingest(args):
     conn = db.get_conn(args.db)
     for i, ticker in enumerate(args.tickers):
-        result = ingest_ticker(
-            conn, ticker, force=args.force, cooldown_hours=args.cooldown_hours,
-            sleep_before=1.0 if i > 0 else 0.0,
-        )
+        try:
+            result = ingest_ticker(
+                conn, ticker, force=args.force, cooldown_hours=args.cooldown_hours,
+                sleep_before=1.0 if i > 0 else 0.0,
+            )
+        except finviz.FetchError as e:
+            print(f"{ticker}: finviz fetch failed ({e}), skipping")
+            continue
         if result["skipped"]:
             print(f"{ticker}: skipped (fetched within {args.cooldown_hours}h cooldown, use --force)")
         else:
@@ -111,11 +116,14 @@ def cmd_content(args):
 
 def cmd_run(args):
     conn = db.get_conn(args.db)
-    result = ingest_ticker(conn, args.ticker, force=args.force)
-    if result["skipped"]:
-        print(f"{args.ticker}: skipped (cooldown)")
-    else:
-        print(f"{args.ticker}: {result['new_articles']} new / {result['total_news']} headlines")
+    try:
+        result = ingest_ticker(conn, args.ticker, force=args.force)
+        if result["skipped"]:
+            print(f"{args.ticker}: skipped (cooldown)")
+        else:
+            print(f"{args.ticker}: {result['new_articles']} new / {result['total_news']} headlines")
+    except finviz.FetchError as e:
+        print(f"{args.ticker}: finviz fetch failed ({e}), skipping ingest")
     results = fetch_pending_content(conn, limit=args.limit)
     conn.close()
     print(f"content pass: {results}")
@@ -125,8 +133,12 @@ def cmd_run(args):
 def cmd_watchlist(args):
     conn = db.get_conn(args.db)
     for i, ticker in enumerate(DEFAULT_WATCHLIST):
-        result = ingest_ticker(conn, ticker, force=args.force,
-                               sleep_before=1.0 if i > 0 else 0.0)
+        try:
+            result = ingest_ticker(conn, ticker, force=args.force,
+                                   sleep_before=1.0 if i > 0 else 0.0)
+        except finviz.FetchError as e:
+            print(f"{ticker}: finviz fetch failed ({e}), skipping")
+            continue
         if result["skipped"]:
             print(f"{ticker}: skipped (cooldown)")
         else:
