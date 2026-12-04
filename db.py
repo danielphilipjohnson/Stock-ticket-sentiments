@@ -61,6 +61,15 @@ CREATE TABLE IF NOT EXISTS clean_articles (
     text_hash TEXT NOT NULL,
     cleaned_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sentiment_scores (
+    id INTEGER PRIMARY KEY,
+    clean_id INTEGER NOT NULL REFERENCES clean_articles(id),
+    model TEXT NOT NULL,
+    label TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    scored_at TEXT NOT NULL,
+    UNIQUE(clean_id, model)
+);
 """
 
 

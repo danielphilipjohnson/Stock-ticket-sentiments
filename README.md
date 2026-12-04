@@ -41,3 +41,18 @@ TEXT_SOURCE=content_first python clean.py  # score full content instead of headl
 `clean.py` prints rows in, rows out, and counts per filter reason
 (`too_short`, `duplicate`). `published_at` is stored as ISO UTC
 (finviz times are America/New_York).
+
+## Part 3 usage
+
+```bash
+pip install -r requirements.txt          # first time: pulls torch + transformers
+python sentiment.py                      # score unscored rows with cardiffnlp (primary)
+python sentiment.py --model distilbert  # secondary model (no neutral class)
+python sentiment.py --ticker SLGL --limit 50
+python sentiment.py --all                # every model in MODEL_CHOICES
+```
+
+Scores land in `sentiment_scores` (`UNIQUE(clean_id, model)`, so re-runs never
+double-score). Model weights cache under `data/hf` (`HF_HOME`); revisions are
+pinned per model and stored in each row as `name@revision`. Long texts are
+truncated at 512 tokens (Part 2 contract).
