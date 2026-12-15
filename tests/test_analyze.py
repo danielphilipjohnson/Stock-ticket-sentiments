@@ -29,8 +29,8 @@ class TempDbTestCase(unittest.TestCase):
 
 class TestStageArgv(unittest.TestCase):
     def args(self, **kw):
-        defaults = dict(db="/tmp/x.db", ticker="SLGL", watchlist=False, force=False,
-                        limit=20, model="cardiffnlp", stages=None)
+        defaults = {"db": "/tmp/x.db", "ticker": "SLGL", "watchlist": False, "force": False,
+                        "limit": 20, "model": "cardiffnlp", "stages": None}
         defaults.update(kw)
         return argparse_ns(defaults)
 

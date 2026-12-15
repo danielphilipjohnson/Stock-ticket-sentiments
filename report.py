@@ -54,7 +54,7 @@ def fetch_fundamentals(conn, ticker):
 
 def compute_breakdown(rows):
     total = len(rows)
-    counts = {label: 0 for label in LABEL_ORDER}
+    counts = dict.fromkeys(LABEL_ORDER, 0)
     conf_sum = 0.0
     for row in rows:
         counts[row["label"]] = counts.get(row["label"], 0) + 1
@@ -83,7 +83,7 @@ def compute_fundamentals_split(rows, fund):
     by_rating = {}
     for row in rows:
         rating = fund["analyst_rating"] or "unknown"
-        by_rating.setdefault(rating, {label: 0 for label in LABEL_ORDER})
+        by_rating.setdefault(rating, dict.fromkeys(LABEL_ORDER, 0))
         by_rating[rating][row["label"]] += 1
     if fund["target_price"] is not None and fund["current_price"]:
         upside = fund["target_price"] > fund["current_price"]
@@ -137,7 +137,10 @@ def render_markdown(rep, date_str):
     ]
     for label in LABEL_ORDER:
         lines.append(f"| {label} | {bd['counts'][label]} | {bd['pct'][label]:.1f}% |")
-    lines += ["", f"mean confidence: {bd['mean_confidence']:.3f}", "", "## Sentiment over time (daily mean score, UTC)", ""]
+    lines += [
+        "", f"mean confidence: {bd['mean_confidence']:.3f}", "",
+        "## Sentiment over time (daily mean score, UTC)", "",
+    ]
     if rep["daily"]:
         lines.append("| date | mean score |")
         lines.append("| --- | --- |")
@@ -183,7 +186,7 @@ def render_charts(rep, out_dir, ticker, date_str):
     bd = rep["breakdown"]
 
     fig, ax = plt.subplots()
-    ax.bar(LABEL_ORDER, [bd["counts"][l] for l in LABEL_ORDER])
+    ax.bar(LABEL_ORDER, [bd["counts"][label] for label in LABEL_ORDER])
     ax.set_title(f"{ticker} sentiment breakdown ({rep['model']})")
     p = out_dir / f"{ticker}_{date_str}_breakdown.png"
     fig.savefig(p)
@@ -240,7 +243,7 @@ def cmd_report(args):
             charts = []
         bd = rep["breakdown"]
         print(f"{ticker}: {bd['total']} scored | " +
-              " ".join(f"{l} {bd['pct'][l]:.0f}%" for l in LABEL_ORDER) +
+              " ".join(f"{label} {bd['pct'][label]:.0f}%" for label in LABEL_ORDER) +
               f" | mean conf {bd['mean_confidence']:.3f}")
         for label in LABEL_ORDER:
             for item in rep["top"][label][:1]:

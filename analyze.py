@@ -28,21 +28,21 @@ DEFAULT_LIMIT = 20
 def stage_argv(stage, args, tickers):
     base = ["--db", args.db]
     if stage == "ingest":
-        argv = base + ["ingest"] + tickers
+        argv = [*base, "ingest", *tickers]
         if args.force:
             argv.append("--force")
         return argv
     if stage == "content":
-        return base + ["content", "--limit", str(args.limit)]
+        return [*base, "content", "--limit", str(args.limit)]
     if stage == "clean":
         return base[:]
     if stage == "score":
-        argv = base + ["--model", args.model]
+        argv = [*base, "--model", args.model]
         if not args.watchlist:
             argv += ["--ticker", tickers[0]]
         return argv
     if stage == "report":
-        argv = base + ["--model", args.model]
+        argv = [*base, "--model", args.model]
         if args.watchlist:
             argv.append("--watchlist")
         else:
