@@ -107,12 +107,13 @@ def score_pending(conn, model_key, scorer=None, ticker=None, limit=None,
         pipe = build_pipeline(model_key)
         id2label = getattr(getattr(pipe, "model", None), "config", None)
         id2label = getattr(id2label, "id2label", None)
-        scorer = lambda texts: pipe(texts, batch_size=batch_size, truncation=True)
+        def scorer(texts):
+            return pipe(texts, batch_size=batch_size, truncation=True)
     else:
         id2label = getattr(scorer, "id2label", None)
     scored_at = iso(now or utcnow())
     progress = progress or (lambda msg: None)
-    labels = {label: 0 for label in CANONICAL_LABELS}
+    labels = dict.fromkeys(CANONICAL_LABELS, 0)
     total = len(rows)
     for start in range(0, total, batch_size):
         batch = rows[start:start + batch_size]

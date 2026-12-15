@@ -1,6 +1,7 @@
 import hashlib
 import re
 from html.parser import HTMLParser
+from typing import ClassVar
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 TRACKING_PARAMS = {
@@ -63,11 +64,11 @@ def simhash(text, bits=SIMHASH_BITS):
 
 
 def hamming(a, b):
-    return bin(a ^ b).count("1")
+    return (a ^ b).bit_count()
 
 
 class _TextExtractor(HTMLParser):
-    SKIP_TAGS = {"script", "style", "noscript", "template", "head", "nav", "footer", "header"}
+    SKIP_TAGS: ClassVar[set[str]] = {"script", "style", "noscript", "template", "head", "nav", "footer", "header"}
 
     def __init__(self):
         super().__init__()

@@ -1,9 +1,8 @@
 import os
-import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -134,7 +133,7 @@ class TestPhaseA(TempDbTestCase):
         self.assertTrue(db.within_cooldown(self.conn, "SLGL", 6))
         self.conn.execute(
             "UPDATE scrape_runs SET fetched_at=? WHERE ticker='SLGL'",
-            (util.iso(datetime.now(timezone.utc) - timedelta(hours=7)),),
+            (util.iso(datetime.now(UTC) - timedelta(hours=7)),),
         )
         self.conn.commit()
         self.assertFalse(db.within_cooldown(self.conn, "SLGL", 6))

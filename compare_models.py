@@ -69,13 +69,13 @@ def compute_comparison(rows):
         1 for r in rows
         if abs(LABEL_SCORE[r["primary_label"]] - LABEL_SCORE[r["secondary_label"]]) == 2
     )
-    confusion = {p: {s: 0 for s in ("negative", "positive")} for p in LABEL_ORDER}
+    confusion = {p: dict.fromkeys(("negative", "positive"), 0) for p in LABEL_ORDER}
     for r in rows:
         confusion[r["primary_label"]][r["secondary_label"]] += 1
     stats = {}
     for key, label_col, conf_col in (("primary", "primary_label", "primary_conf"),
                                      ("secondary", "secondary_label", "secondary_conf")):
-        dist = {label: 0 for label in LABEL_ORDER}
+        dist = dict.fromkeys(LABEL_ORDER, 0)
         for r in rows:
             dist[r[label_col]] += 1
         stats[key] = {
@@ -143,7 +143,8 @@ def render_markdown(comp, coverage, date_str, primary, secondary):
     for d in comp["disagreements"]:
         lines.append(
             f"| {d['clean_id']} | {d['ticker']} | {d['published_at'] or 'n/a'} | {d['headline']} "
-            f"| {d['primary_label']} | {d['primary_conf']:.2f} | {d['secondary_label']} | {d['secondary_conf']:.2f} | {d['delta']:+.0f} |"
+            f"| {d['primary_label']} | {d['primary_conf']:.2f} | "
+            f"{d['secondary_label']} | {d['secondary_conf']:.2f} | {d['delta']:+.0f} |"
         )
     if not comp["disagreements"]:
         lines.append("_no disagreements_")
@@ -200,7 +201,10 @@ def cmd_compare(args):
           f"strong disagreement {comp['strong_disagreement_rate'] * 100:.1f}%")
     print(f"report: {md_path}")
     for d in comp["disagreements"][:10]:
-        print(f"  {d['ticker']} [{d['primary_label']}->{d['secondary_label']}, delta {d['delta']:+.0f}] {d['headline']}")
+        print(
+            f"  {d['ticker']} [{d['primary_label']}->{d['secondary_label']}, "
+            f"delta {d['delta']:+.0f}] {d['headline']}"
+        )
     return 0
 
 

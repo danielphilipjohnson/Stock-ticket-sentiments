@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 _DATE_RE = re.compile(r"^([A-Z][a-z]{2})-(\d{2})-(\d{2})$")
@@ -9,11 +9,11 @@ ET_ZONE = ZoneInfo("America/New_York")
 
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def iso(dt):
-    return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+    return dt.astimezone(UTC).isoformat(timespec="seconds")
 
 
 def parse_finviz_date(label, today):
