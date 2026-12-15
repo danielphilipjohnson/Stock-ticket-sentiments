@@ -9,6 +9,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - run: git config --global init.defaultHash sha256
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref || github.ref }}
