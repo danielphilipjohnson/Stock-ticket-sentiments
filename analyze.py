@@ -14,6 +14,7 @@ CLI: python analyze.py SLGL [--force] [--limit 20] [--model cardiffnlp]
 import argparse
 import importlib
 import sys
+import time
 
 import db
 import scrape
@@ -58,14 +59,20 @@ def cmd_run(args):
     if unknown:
         print(f"unknown stage(s): {', '.join(unknown)}; choose from {', '.join(STAGES)}")
         return 2
+    total_start = time.perf_counter()
     for i, stage in enumerate(stages, 1):
         print(f"==> [{i}/{len(stages)}] {stage}")
+        stage_start = time.perf_counter()
         module = importlib.import_module(STAGE_MODULE[stage])
         rc = module.main(stage_argv(stage, args, tickers))
+        elapsed = time.perf_counter() - stage_start
+        print(f"<== {stage} done in {elapsed:.1f}s")
         if rc != 0:
             print(f"stage '{stage}' failed (rc={rc}); stopping chain "
                   "(earlier stages kept their committed work)")
             return rc
+    total = time.perf_counter() - total_start
+    print(f"total pipeline time: {total:.1f}s over {len(stages)} stages")
     date_str = utcnow().date().isoformat()
     if "report" in stages:
         for ticker in tickers:

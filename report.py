@@ -10,6 +10,7 @@ CLI: python report.py --ticker SLGL [--model cardiffnlp] [--out reports/]
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 import db
@@ -232,6 +233,7 @@ def cmd_report(args):
     rc = 0
     for ticker in tickers:
         ticker = ticker.upper()
+        t0 = time.perf_counter()
         rep = compute_report(conn, ticker, model)
         md = render_markdown(rep, date_str)
         md_path = out_dir / f"{ticker}_{date_str}.md"
@@ -249,6 +251,7 @@ def cmd_report(args):
             for item in rep["top"][label][:1]:
                 print(f"  top {label}: {item['headline']} ({item['confidence']:.2f})")
         print(f"  report: {md_path}" + (f" + {len(charts)} charts" if charts else ""))
+        print(f"  cpu time: {time.perf_counter() - t0:.1f}s")
         if bd["total"] == 0:
             rc = 1
     conn.close()
