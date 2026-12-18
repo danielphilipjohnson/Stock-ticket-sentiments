@@ -5,6 +5,14 @@ Hugging Face sentiment models locally, and produce a per-ticker sentiment
 report. All-local pipeline: web scraping → parsing → HF inference →
 aggregation → visualization.
 
+## Results
+
+See [FINDINGS.md](FINDINGS.md) for the first real end-to-end run (SLGL,
+2026-12-18: 12 headlines, both pinned models, 16.7% agreement). Real report
+output is committed under `examples/`:
+
+![SLGL sentiment breakdown, 2026-12-18](examples/SLGL_2026-12-18_breakdown.png)
+
 ## Pipeline stages
 
 | Stage | File | Job |
