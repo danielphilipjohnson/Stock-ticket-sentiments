@@ -37,7 +37,9 @@ python scrape.py status                 # DB summary
 ```
 
 Raw scrapes are cached in `data/sentiment.db`; analysis stages read the DB
-and never re-scrape.
+and never re-scrape. Politeness: a random delay in [1s, 50s]
+(`POLITE_SLEEP_MIN_S`/`POLITE_SLEEP_MAX_S`) between ticker fetches and between
+per-domain article fetches, plus the 6h per-ticker cooldown.
 
 ## Part 2 usage
 
