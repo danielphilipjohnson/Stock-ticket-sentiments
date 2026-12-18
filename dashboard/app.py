@@ -23,7 +23,9 @@ def build_app(db_path, reports_dir):
     import pandas as pd
 
     def table(rows):
-        return pd.DataFrame(rows) if rows else pd.DataFrame()
+        if rows:
+            return pd.DataFrame(rows)
+        return pd.DataFrame({"note": ["(no rows — adjust filters or press Refresh)"]})
 
     def with_conn(fn):
         def wrapper(*args):
@@ -74,7 +76,7 @@ def build_app(db_path, reports_dir):
 
         def dist_rows(t, m):
             if not (t and m):
-                return pd.DataFrame()
+                return pd.DataFrame({"note": ["pick a ticker and model"]})
             bd = with_conn(queries.label_distribution)(t, m)
             rows = [{"label": k, "count": bd["counts"][k], "pct": round(bd["pct"][k], 1)}
                     for k in bd["counts"]]
@@ -112,11 +114,8 @@ def build_app(db_path, reports_dir):
             return [(f["path"], f["name"]) for f in queries.list_reports(reports_dir)
                     if f["name"].lower().endswith((".png", ".jpg", ".jpeg"))]
 
-        def initial_load():
-            return table(with_conn(queries.scrape_health)())
-
         refresh.click(refresh_all, inputs=[ticker, model, status], outputs=outputs)
-        demo.load(initial_load, outputs=health)
+        demo.load(refresh_all, inputs=[ticker, model, status], outputs=outputs)
     return demo
 
 
