@@ -128,11 +128,19 @@ is idempotent, so re-running only fills gaps.
 
 ## Dashboard
 
-A read-only Gradio UI to inspect raw and processed data (see `dashboard/README.md`):
+The product dashboard pairs a Next.js + TypeScript frontend (`web/`) with a
+read-only FastAPI backend (`dashboard/api.py`). It shows real portfolio metrics,
+company sentiment trends, side-by-side model predictions, confidence-backed
+explanation context, and human-labelled evaluation performance. See
+`dashboard/README.md` for the full API and setup guide.
 
 ```bash
-uv run python -m dashboard    # http://127.0.0.1:7860, DB opened mode=ro, localhost only
+uv run python -m dashboard.api --db data/sentiment.db --labels my_labels.csv
+cd web && npm ci && npm run dev    # http://127.0.0.1:3000
 ```
+
+Both servers bind to loopback only. The original Gradio debugging inspector
+remains available with `uv run python -m dashboard` at `127.0.0.1:7860`.
 
 ## Hire triggers (Phase 3, named)
 

@@ -1,0 +1,30 @@
+name: Web
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - name: Checkout
+        run: |
+          git clone --depth 1 --branch "${{ github.head_ref || 'main' }}" \
+            "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        run: npm ci --prefix web
+      - name: Typecheck
+        run: npm run typecheck --prefix web
+      - name: Run web tests
+        run: npm test --prefix web
+      - name: Build production app
+        run: npm run build --prefix web
