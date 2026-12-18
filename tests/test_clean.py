@@ -55,6 +55,14 @@ class TestCleanText(unittest.TestCase):
             "Check or now.\nContact for details.",
         )
 
+    def test_strips_press_release_and_read_time_lines(self):
+        raw = ("8 min read\n"
+               "ADVERTISEMENT This is a paid press release. Contact the press release distributor.\n"
+               "Real headline here\n"
+               "This is a paid press release duplicate line\n"
+               "Footer body text")
+        self.assertEqual(clean.clean_text(raw), "Real headline here\nFooter body text")
+
     def test_strips_boilerplate_lines_and_social_handles(self):
         raw = ("Advertisement\n"
                "Real headline here\n"
