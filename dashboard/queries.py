@@ -63,6 +63,22 @@ def list_bad_content(conn, limit=DEFAULT_LIMIT):
            ORDER BY b.id DESC LIMIT ?""", (limit,)))
 
 
+def list_rejected(conn, limit=DEFAULT_LIMIT):
+    """Everything the pipeline refused: quality rejects (bad_content) and
+    fetch failures (articles with status='blocked')."""
+    rows = _rows(conn.execute(
+        """SELECT 'content' AS kind, b.id, b.article_id, a.ticker, b.fetched_at,
+                  b.http_status, b.reason, substr(b.raw_excerpt, 1, 200) AS detail
+           FROM bad_content b JOIN articles a ON a.id=b.article_id
+           ORDER BY b.id DESC LIMIT ?""", (limit,)))
+    rows += _rows(conn.execute(
+        """SELECT 'fetch' AS kind, NULL AS id, id AS article_id, ticker,
+                  content_scraped_at AS fetched_at, NULL AS http_status,
+                  last_error AS reason, substr(url_norm, 1, 200) AS detail
+           FROM articles WHERE status='blocked' ORDER BY id DESC LIMIT ?""", (limit,)))
+    return rows
+
+
 def list_fundamentals(conn, ticker=None, limit=DEFAULT_LIMIT):
     sql = "SELECT id, ticker, scraped_at, current_price, target_price, analyst_rating FROM fundamentals WHERE 1=1"
     params = []

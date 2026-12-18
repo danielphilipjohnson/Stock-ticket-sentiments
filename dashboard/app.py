@@ -54,8 +54,8 @@ def build_app(db_path, reports_dir):
             with gr.Tab("Raw articles"):
                 status = gr.Dropdown(choices=[None, "pending", "success", "bad", "blocked"], label="Status")
                 articles = gr.Dataframe(label="articles")
-            with gr.Tab("Rejected content"):
-                bad = gr.Dataframe(label="bad_content")
+            with gr.Tab("Rejected & blocked"):
+                bad = gr.Dataframe(label="bad_content + blocked fetches")
             with gr.Tab("Fundamentals"):
                 funds = gr.Dataframe(label="fundamentals")
             with gr.Tab("Clean articles"):
@@ -88,7 +88,7 @@ def build_app(db_path, reports_dir):
             return (
                 table(with_conn(queries.scrape_health)()),
                 table(with_conn(queries.list_articles)(t, st)),
-                table(with_conn(queries.list_bad_content)()),
+                table(with_conn(queries.list_rejected)()),
                 table(with_conn(queries.list_fundamentals)(t)),
                 table(with_conn(queries.list_clean_articles)(t)),
                 table(with_conn(queries.list_clean_runs)()),
