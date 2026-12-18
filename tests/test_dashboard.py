@@ -84,6 +84,17 @@ class TestQueries(TempDbTestCase):
         self.assertEqual(len(queries.list_articles(self.conn, status="pending")), 3)
         self.assertEqual(len(queries.list_articles(self.conn, ticker="aapl", status="pending")), 1)
 
+    def test_article_detail_full_content(self):
+        aid = seed_article(self.conn, "Full body article headline", status="success")
+        self.conn.execute("UPDATE articles SET content=? WHERE id=?",
+                          ("The complete article body text. " * 50, aid))
+        self.conn.commit()
+        d = queries.article_detail(self.conn, aid)
+        self.assertEqual(d["id"], aid)
+        self.assertIn("complete article body", d["content"])
+        self.assertGreater(d["content_chars"], 500)
+        self.assertIsNone(queries.article_detail(self.conn, 99999))
+
     def test_list_rejected_includes_blocked_fetches(self):
         self.conn.execute(
             "UPDATE articles SET status='blocked', last_error='HTTP 403: Forbidden' WHERE id=1")

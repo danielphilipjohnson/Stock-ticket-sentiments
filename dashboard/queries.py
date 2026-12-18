@@ -55,6 +55,18 @@ def list_articles(conn, ticker=None, status=None, limit=DEFAULT_LIMIT):
     return _rows(conn.execute(sql, params))
 
 
+def article_detail(conn, article_id):
+    row = conn.execute(
+        """SELECT id, ticker, url, url_norm, headline, source, published_date, published_time,
+                  status, attempts, last_error, content, discovered_at
+           FROM articles WHERE id=?""", (article_id,)).fetchone()
+    if row is None:
+        return None
+    d = dict(row)
+    d["content_chars"] = len(d["content"]) if d["content"] else 0
+    return d
+
+
 def list_bad_content(conn, limit=DEFAULT_LIMIT):
     return _rows(conn.execute(
         """SELECT b.id, b.article_id, a.ticker, b.fetched_at, b.http_status, b.reason,
