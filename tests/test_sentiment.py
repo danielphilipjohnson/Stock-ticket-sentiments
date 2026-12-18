@@ -65,6 +65,16 @@ class TestCanonicalLabel(unittest.TestCase):
         self.assertEqual(sentiment.canonical_label("LABEL_0", id2label), "negative")
         self.assertEqual(sentiment.canonical_label("LABEL_2", id2label), "positive")
 
+    def test_finbert_label_order_resolved_via_id2label(self):
+        for id2label in (
+            {0: "positive", 1: "negative", 2: "neutral"},
+            {"0": "positive", "1": "negative", "2": "neutral"},
+        ):
+            with self.subTest(id2label=id2label):
+                self.assertEqual(sentiment.canonical_label("LABEL_0", id2label), "positive")
+                self.assertEqual(sentiment.canonical_label("LABEL_1", id2label), "negative")
+                self.assertEqual(sentiment.canonical_label("LABEL_2", id2label), "neutral")
+
     def test_two_class_sst2_mapping_has_no_neutral(self):
         id2label = {0: "LABEL_0", 1: "LABEL_1"}
         self.assertEqual(sentiment.canonical_label("LABEL_0", id2label), "negative")
@@ -115,8 +125,15 @@ class TestScorePending(TempDbTestCase):
         self.assertEqual(summary["model"], "distilbert@714eb0f")
         self.assertEqual(summary["scored"], 1)
         self.assertEqual(summary["labels"]["positive"], 1)
+        finbert_id2label = {0: "positive", 1: "negative", 2: "neutral"}
+        summary = sentiment.score_pending(
+            self.conn, "finbert",
+            scorer=keyword_scorer(lambda t: "LABEL_2", id2label=finbert_id2label),
+        )
+        self.assertEqual(summary["model"], "finbert@0bc2ac1")
+        self.assertEqual(summary["labels"]["neutral"], 1)
         models = {r["model"] for r in self.conn.execute("SELECT DISTINCT model FROM sentiment_scores")}
-        self.assertEqual(models, {"cardiffnlp@3216a57", "distilbert@714eb0f"})
+        self.assertEqual(models, {"cardiffnlp@3216a57", "finbert@0bc2ac1", "distilbert@714eb0f"})
 
     def test_ticker_filter_and_limit(self):
         seed_article(self.conn, "AAA headline one", ticker="aaa")
@@ -207,7 +224,7 @@ class TestCli(TempDbTestCase):
         self.assertEqual(rc, 0)
         conn = db.get_conn(self.db_path)
         models = {r["model"] for r in conn.execute("SELECT DISTINCT model FROM sentiment_scores")}
-        self.assertEqual(models, {"cardiffnlp@3216a57", "distilbert@714eb0f"})
+        self.assertEqual(models, {"cardiffnlp@3216a57", "finbert@0bc2ac1", "distilbert@714eb0f"})
         conn.close()
 
 

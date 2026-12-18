@@ -21,7 +21,7 @@ output is committed under `examples/`:
 | Part 2 | `clean.py` | clean & normalize stored content |
 | Part 3 | `sentiment.py` | score headlines/content with a HF sentiment model |
 | Part 4 | `report.py` | per-ticker charts + text summary |
-| Part 5 | `compare_models.py` | two-model disagreement table |
+| Part 5 | `compare_models.py` | pairwise disagreement + three-model labelled evaluation |
 | Part 6 | `analyze.py` | CLI entry point running the stages in order |
 
 ## Part 1 usage
@@ -57,9 +57,10 @@ TEXT_SOURCE=content_first python clean.py  # score full content instead of headl
 ```bash
 pip install -r requirements.txt          # first time: pulls torch + transformers
 python sentiment.py                      # score unscored rows with cardiffnlp (primary)
-python sentiment.py --model distilbert  # secondary model (no neutral class)
+python sentiment.py --model finbert     # financial-domain sentiment
+python sentiment.py --model distilbert  # general SST-2 baseline (no neutral class)
 python sentiment.py --ticker SLGL --limit 50
-python sentiment.py --all                # every model in MODEL_CHOICES
+python sentiment.py --all                # cardiffnlp + finbert + distilbert
 ```
 
 Scores land in `sentiment_scores` (`UNIQUE(clean_id, model)`, so re-runs never
@@ -81,15 +82,35 @@ neutral = 0, negative = -1 (reused by Part 5). Charts need matplotlib
 ## Part 5 usage
 
 ```bash
-python sentiment.py --all                       # both models must have scored first
-python compare_models.py                       # reports/model_comparison_<date>.md + confusion PNG
+python sentiment.py --all                  # score all three models first
+python compare_models.py                   # pairwise cardiffnlp/distilbert disagreement report
 python compare_models.py --sample 20 --ticker SLGL
+python compare_models.py --labels my_labels.csv  # three-model human-labelled evaluation
 ```
 
-Read-only against `sentiment_scores`: agreement rate, strong-disagreement rate,
-3x2 confusion matrix (distilbert has no neutral), per-model stats, and the
-disagreement table sorted by |delta| then confidence gap. `--sample` uses a
-fixed seed so runs are comparable.
+The default report is read-only against `sentiment_scores`: agreement rate,
+strong-disagreement rate, 3x2 confusion matrix (distilbert has no neutral),
+per-model stats, and the disagreement table sorted by |delta| then confidence
+gap. `--sample` uses a fixed seed so runs are comparable.
+
+For a controlled experiment, copy `examples/human_labels_template.csv` and add
+one human label per row. `clean_id` references `clean_articles.id`; `label` must
+be `negative`, `neutral`, or `positive`:
+
+```csv
+clean_id,label
+1,positive
+2,neutral
+3,negative
+```
+
+`--labels` evaluates CardiffNLP (general social media), FinBERT (financial
+domain), and DistilBERT (general-purpose SST-2 baseline) on the identical
+complete rows. It reports coverage, accuracy, macro F1, per-class precision /
+recall / F1, and a 3x3 confusion matrix per model. Missing scores and unknown
+IDs are reported; scores from a different `TEXT_SOURCE` are excluded so every
+model sees the same text. The evaluation writes
+`reports/model_evaluation_<date>.md` and does not run inference itself.
 
 ## Part 6 usage
 
