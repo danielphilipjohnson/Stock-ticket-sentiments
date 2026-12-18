@@ -68,22 +68,25 @@ def build_app(db_path, reports_dir):
                 reports_md = gr.Markdown(label="reports/")
                 reports_gallery = gr.Gallery(label="charts")
 
-        def refresh_all(t, m):
+        def refresh_all(t, m, st):
             return (
                 with_conn(queries.scrape_health)(),
-                with_conn(queries.list_articles)(t, None),
+                with_conn(queries.list_articles)(t, st),
                 with_conn(queries.list_bad_content)(),
                 with_conn(queries.list_fundamentals)(t),
                 with_conn(queries.list_clean_articles)(t),
                 with_conn(queries.list_clean_runs)(),
                 with_conn(queries.list_scores)(t, m),
                 with_conn(queries.coverage)(),
-                queries.label_distribution(ro_conn(db_path), t, m) if t and m else {},
+                with_conn(queries.label_distribution)(t, m) if t and m else {},
                 with_conn(queries.disagreements)(t),
                 with_conn(queries.correctness_checks)(),
                 reports_view(),
                 reports_gallery_view(),
             )
+
+        outputs = [health, articles, bad, funds, clean_df, runs, scores, cov,
+                   dist, dis, checks, reports_md, reports_gallery]
 
         def reports_view():
             files = queries.list_reports(reports_dir)
@@ -95,10 +98,8 @@ def build_app(db_path, reports_dir):
             return [(f["path"], f["name"]) for f in queries.list_reports(reports_dir)
                     if f["name"].lower().endswith((".png", ".jpg", ".jpeg"))]
 
-        refresh.click(refresh_all, inputs=[ticker, model],
-                      outputs=[health, articles, bad, funds, clean_df, runs, scores, cov, dist, dis, checks, reports_md, reports_gallery])
-        demo.load(refresh_all, inputs=[ticker, model],
-                  outputs=[health, articles, bad, funds, clean_df, runs, scores, cov, dist, dis, checks, reports_md, reports_gallery])
+        refresh.click(refresh_all, inputs=[ticker, model, status], outputs=outputs)
+        demo.load(refresh_all, inputs=[ticker, model, status], outputs=outputs)
     return demo
 
 
