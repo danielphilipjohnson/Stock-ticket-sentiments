@@ -101,6 +101,23 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(fund["target_price"], 20.00)
         self.assertEqual(fund["analyst_rating"], "Buy")
 
+    def test_extract_text_skips_nav_ads_and_asides(self):
+        html = """
+        <html><body>
+        <div class="top-nav markets-bar">U.S. markets open in 48m S&amp;P Futures 7,239.50</div>
+        <div class="advertisement">ADVERTISEMENT paid press release</div>
+        <aside class="sidebar">Related tickers</aside>
+        <nav>Europe Markets Asia Markets</nav>
+        <article><p>The real article body text here.</p></article>
+        </body></html>
+        """
+        text = textutil.extract_text(html)
+        self.assertIn("The real article body text here.", text)
+        self.assertNotIn("markets open", text)
+        self.assertNotIn("ADVERTISEMENT", text)
+        self.assertNotIn("Related tickers", text)
+        self.assertNotIn("Europe Markets", text)
+
 
 class TestPhaseA(TempDbTestCase):
     def test_ingest_inserts_and_records_run(self):

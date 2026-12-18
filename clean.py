@@ -32,7 +32,10 @@ BOILERPLATE_PREFIXES = (
     "read more",
     "share this",
     "related coverage",
+    "this is a paid press release",
+    "contact the press release distributor",
 )
+_MIN_READ_RE = re.compile(r"^\d+\s*min read$", re.IGNORECASE)
 
 
 def clean_text(raw):
@@ -54,6 +57,8 @@ def clean_text(raw):
             continue
         lowered = stripped.lower()
         if any(lowered.startswith(prefix) for prefix in BOILERPLATE_PREFIXES):
+            continue
+        if _MIN_READ_RE.match(stripped):
             continue
         lines.append(_HORIZONTAL_WS_RE.sub(" ", stripped))
     return "\n".join(line for line in lines if line)

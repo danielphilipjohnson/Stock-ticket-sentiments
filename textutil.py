@@ -68,23 +68,29 @@ def hamming(a, b):
 
 
 class _TextExtractor(HTMLParser):
-    SKIP_TAGS: ClassVar[set[str]] = {"script", "style", "noscript", "template", "head", "nav", "footer", "header"}
+    SKIP_TAGS: ClassVar[set[str]] = {"script", "style", "noscript", "template",
+                                     "head", "nav", "footer", "header", "aside", "form"}
+    SKIP_CLASS_HINTS: ClassVar[tuple[str, ...]] = ("nav", "advert", "popup", "modal", "share", "sidebar")
 
     def __init__(self):
         super().__init__()
         self.parts = []
-        self._skip = 0
+        self._skip_stack = []
 
     def handle_starttag(self, tag, attrs):
-        if tag in self.SKIP_TAGS:
-            self._skip += 1
+        skip = tag in self.SKIP_TAGS
+        if not skip:
+            attr_text = " ".join(str(v) for _, v in attrs if v).lower()
+            skip = any(hint in attr_text for hint in self.SKIP_CLASS_HINTS)
+        if skip:
+            self._skip_stack.append(tag)
 
     def handle_endtag(self, tag):
-        if tag in self.SKIP_TAGS and self._skip:
-            self._skip -= 1
+        if self._skip_stack and self._skip_stack[-1] == tag:
+            self._skip_stack.pop()
 
     def handle_data(self, data):
-        if not self._skip and data.strip():
+        if not self._skip_stack and data.strip():
             self.parts.append(data.strip())
 
 
