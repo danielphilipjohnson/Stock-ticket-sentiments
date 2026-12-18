@@ -216,11 +216,40 @@ class TestPhaseB(TempDbTestCase):
         self.assertEqual(row["status"], "bad")
         self.assertEqual(row["last_error"], "duplicate")
 
+    def test_redirect_loop_is_blocked_not_retried(self):
+        self._seed_article()
+        results = scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(
+                finviz.FetchError(status=302, message="infinite loop: Found")),
+        )
+        self.assertEqual(results["blocked"], 1)
+        self.assertEqual(results["retry"], 0)
+        row = self.conn.execute("SELECT status, last_error FROM articles WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "blocked")
+        self.assertIn("302", row["last_error"])
+
+    def test_403_and_429_are_retried_not_blocked(self):
+        for status in (403, 429):
+            self._seed_article()
+            results = scrape.fetch_pending_content(
+                self.conn, limit=1, sleep_per_domain=0,
+                fetcher=lambda url, timeout=0: (_ for _ in ()).throw(
+                    finviz.FetchError(status=status, message="err")),
+            )
+            self.assertEqual(results["blocked"], 0)
+            self.assertEqual(results["retry"], 1)
+            row = self.conn.execute("SELECT status FROM articles WHERE id=1").fetchone()
+            self.assertEqual(row["status"], "pending")
+            self.conn.execute(
+                "UPDATE articles SET status='pending', attempts=0, next_retry_at=NULL, last_error=NULL WHERE id=1")
+            self.conn.commit()
+
     def test_blocked_status_and_retry_backoff(self):
         self._seed_article()
         results = scrape.fetch_pending_content(
             self.conn, limit=1, sleep_per_domain=0,
-            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(finviz.FetchError(status=403, message="Forbidden")),
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(finviz.FetchError(status=404, message="Not Found")),
         )
         self.assertEqual(results["blocked"], 1)
         row = self.conn.execute("SELECT * FROM articles WHERE id=1").fetchone()

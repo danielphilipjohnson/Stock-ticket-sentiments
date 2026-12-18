@@ -20,7 +20,11 @@ from util import backoff_dt, iso, utcnow
 
 DEFAULT_COOLDOWN_HOURS = 6
 DEFAULT_CONTENT_LIMIT = 20
-BLOCKED_HTTP_STATUS = {401, 402, 403, 404, 429}
+# Permanently blocked: auth walls, missing pages, and redirect loops (urllib
+# only raises a 3xx when the chain loops, so a raised 3xx never succeeds).
+# 403/429 are deliberately NOT here: they are usually transient rate limiting,
+# so those stay 'pending' and retry with backoff.
+BLOCKED_HTTP_STATUS = {301, 302, 303, 307, 308, 401, 402, 404}
 DEFAULT_WATCHLIST = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "META", "GOOGL", "AMD", "PLTR", "SLGL"]
 # Phase 3 hire trigger (named): watchlist beyond this many tickers per session
 # means the pipeline has outgrown the single-session design.
