@@ -20,6 +20,10 @@ def ro_conn(db_path):
 
 def build_app(db_path, reports_dir):
     import gradio as gr
+    import pandas as pd
+
+    def table(rows):
+        return pd.DataFrame(rows) if rows else pd.DataFrame()
 
     def with_conn(fn):
         def wrapper(*args):
@@ -68,19 +72,29 @@ def build_app(db_path, reports_dir):
                 reports_md = gr.Markdown(label="reports/")
                 reports_gallery = gr.Gallery(label="charts")
 
+        def dist_rows(t, m):
+            if not (t and m):
+                return pd.DataFrame()
+            bd = with_conn(queries.label_distribution)(t, m)
+            rows = [{"label": k, "count": bd["counts"][k], "pct": round(bd["pct"][k], 1)}
+                    for k in bd["counts"]]
+            rows.append({"label": "mean_confidence", "count": round(bd["mean_confidence"], 3), "pct": ""})
+            rows.append({"label": "total", "count": bd["total"], "pct": ""})
+            return pd.DataFrame(rows)
+
         def refresh_all(t, m, st):
             return (
-                with_conn(queries.scrape_health)(),
-                with_conn(queries.list_articles)(t, st),
-                with_conn(queries.list_bad_content)(),
-                with_conn(queries.list_fundamentals)(t),
-                with_conn(queries.list_clean_articles)(t),
-                with_conn(queries.list_clean_runs)(),
-                with_conn(queries.list_scores)(t, m),
-                with_conn(queries.coverage)(),
-                with_conn(queries.label_distribution)(t, m) if t and m else {"note": "pick a ticker and model"},
-                with_conn(queries.disagreements)(t),
-                with_conn(queries.correctness_checks)(),
+                table(with_conn(queries.scrape_health)()),
+                table(with_conn(queries.list_articles)(t, st)),
+                table(with_conn(queries.list_bad_content)()),
+                table(with_conn(queries.list_fundamentals)(t)),
+                table(with_conn(queries.list_clean_articles)(t)),
+                table(with_conn(queries.list_clean_runs)()),
+                table(with_conn(queries.list_scores)(t, m)),
+                table(with_conn(queries.coverage)()),
+                dist_rows(t, m),
+                table(with_conn(queries.disagreements)(t)),
+                table(with_conn(queries.correctness_checks)()),
                 reports_view(),
                 reports_gallery_view(),
             )
@@ -99,7 +113,7 @@ def build_app(db_path, reports_dir):
                     if f["name"].lower().endswith((".png", ".jpg", ".jpeg"))]
 
         def initial_load():
-            return with_conn(queries.scrape_health)()
+            return table(with_conn(queries.scrape_health)())
 
         refresh.click(refresh_all, inputs=[ticker, model, status], outputs=outputs)
         demo.load(initial_load, outputs=health)
