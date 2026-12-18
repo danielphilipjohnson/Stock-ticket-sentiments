@@ -1,0 +1,118 @@
+"""Gradio dashboard over data/sentiment.db (read-only). Run: python -m dashboard"""
+
+import argparse
+import sqlite3
+from pathlib import Path
+
+import db
+from dashboard import queries
+
+DEFAULT_PORT = 7860
+
+
+def ro_conn(db_path):
+    path = Path(db_path)
+    uri = f"file:{path.resolve()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def build_app(db_path, reports_dir):
+    import gradio as gr
+
+    def with_conn(fn):
+        def wrapper(*args):
+            conn = ro_conn(db_path)
+            try:
+                return fn(conn, *args)
+            finally:
+                conn.close()
+        return wrapper
+
+    def ticker_choices():
+        return with_conn(lambda c: queries.tickers(c))()
+
+    def model_choices():
+        return with_conn(lambda c: queries.models(c))() or ["cardiffnlp"]
+
+    with gr.Blocks(title="Stock-ticket-sentiments dashboard") as demo:
+        gr.Markdown("# Stock-ticket-sentiments dashboard (read-only)")
+        ticker = gr.Dropdown(choices=ticker_choices(), label="Ticker", interactive=True)
+        model = gr.Dropdown(choices=model_choices(), label="Model", interactive=True)
+        refresh = gr.Button("Refresh")
+
+        with gr.Tabs():
+            with gr.Tab("Health"):
+                health = gr.Dataframe(label="Scrape health per ticker")
+            with gr.Tab("Raw articles"):
+                status = gr.Dropdown(choices=[None, "pending", "success", "bad", "blocked"], label="Status")
+                articles = gr.Dataframe(label="articles")
+            with gr.Tab("Rejected content"):
+                bad = gr.Dataframe(label="bad_content")
+            with gr.Tab("Fundamentals"):
+                funds = gr.Dataframe(label="fundamentals")
+            with gr.Tab("Clean articles"):
+                clean_df = gr.Dataframe(label="clean_articles")
+                runs = gr.Dataframe(label="clean_runs")
+            with gr.Tab("Scores"):
+                scores = gr.Dataframe(label="sentiment_scores (joined)")
+                cov = gr.Dataframe(label="coverage per model")
+            with gr.Tab("Distribution"):
+                dist = gr.Dataframe(label="label breakdown (ticker x model)")
+            with gr.Tab("Disagreements"):
+                dis = gr.Dataframe(label="top disagreements")
+            with gr.Tab("Checks"):
+                checks = gr.Dataframe(label="correctness checks")
+            with gr.Tab("Reports"):
+                reports_md = gr.Markdown(label="reports/")
+                reports_gallery = gr.Gallery(label="charts")
+
+        def refresh_all(t, m):
+            return (
+                with_conn(queries.scrape_health)(),
+                with_conn(queries.list_articles)(t, None),
+                with_conn(queries.list_bad_content)(),
+                with_conn(queries.list_fundamentals)(t),
+                with_conn(queries.list_clean_articles)(t),
+                with_conn(queries.list_clean_runs)(),
+                with_conn(queries.list_scores)(t, m),
+                with_conn(queries.coverage)(),
+                queries.label_distribution(ro_conn(db_path), t, m) if t and m else {},
+                with_conn(queries.disagreements)(t),
+                with_conn(queries.correctness_checks)(),
+                reports_view(),
+                reports_gallery_view(),
+            )
+
+        def reports_view():
+            files = queries.list_reports(reports_dir)
+            if not files:
+                return "_no reports yet — run the pipeline first_"
+            return "\n".join(f"- `{f['name']}`" for f in files)
+
+        def reports_gallery_view():
+            return [(f["path"], f["name"]) for f in queries.list_reports(reports_dir)
+                    if f["name"].lower().endswith((".png", ".jpg", ".jpeg"))]
+
+        refresh.click(refresh_all, inputs=[ticker, model],
+                      outputs=[health, articles, bad, funds, clean_df, runs, scores, cov, dist, dis, checks, reports_md, reports_gallery])
+        demo.load(refresh_all, inputs=[ticker, model],
+                  outputs=[health, articles, bad, funds, clean_df, runs, scores, cov, dist, dis, checks, reports_md, reports_gallery])
+    return demo
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m dashboard",
+                                     description="Read-only Gradio dashboard over the sentiment DB")
+    parser.add_argument("--db", default=str(db.DB_PATH), help="SQLite DB path (default: data/sentiment.db)")
+    parser.add_argument("--reports", default=str(Path(db.DB_PATH).parent.parent / "reports"),
+                        help="reports dir (default: reports/)")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    args = parser.parse_args(argv)
+    demo = build_app(args.db, args.reports)
+    demo.launch(server_name="127.0.0.1", server_port=args.port, share=False)
+
+
+if __name__ == "__main__":
+    main()
