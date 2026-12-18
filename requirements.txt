@@ -7,3 +7,5 @@ transformers==4.57.3
 matplotlib==3.10.8
 # optional, used for article text extraction when installed (stdlib fallback otherwise):
 # trafilatura==2.0.0
+# Dashboard UI (python -m dashboard); the pipeline itself never needs it:
+gradio==6.34.0

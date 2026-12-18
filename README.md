@@ -103,6 +103,14 @@ Thin orchestrator: runs the stage modules in fixed order, prints a banner per
 stage, and fails fast (earlier stages keep their committed work). Every stage
 is idempotent, so re-running only fills gaps.
 
+## Dashboard
+
+A read-only Gradio UI to inspect raw and processed data (see `dashboard/README.md`):
+
+```bash
+uv run python -m dashboard    # http://127.0.0.1:7860, DB opened mode=ro, localhost only
+```
+
 ## Hire triggers (Phase 3, named)
 
 The pipeline names its own scale-up signals; when either fires it prints
