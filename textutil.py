@@ -71,13 +71,18 @@ class _TextExtractor(HTMLParser):
     SKIP_TAGS: ClassVar[set[str]] = {"script", "style", "noscript", "template",
                                      "head", "nav", "footer", "header", "aside", "form"}
     SKIP_CLASS_HINTS: ClassVar[tuple[str, ...]] = ("nav", "advert", "popup", "modal", "share", "sidebar")
+    MAIN_TAGS: ClassVar[set[str]] = {"main", "article"}
 
     def __init__(self):
         super().__init__()
         self.parts = []
+        self.main_parts = []
         self._skip_stack = []
+        self._main_depth = 0
 
     def handle_starttag(self, tag, attrs):
+        if tag in self.MAIN_TAGS:
+            self._main_depth += 1
         skip = tag in self.SKIP_TAGS
         if not skip:
             attr_text = " ".join(str(v) for _, v in attrs if v).lower()
@@ -86,12 +91,17 @@ class _TextExtractor(HTMLParser):
             self._skip_stack.append(tag)
 
     def handle_endtag(self, tag):
+        if tag in self.MAIN_TAGS and self._main_depth:
+            self._main_depth -= 1
         if self._skip_stack and self._skip_stack[-1] == tag:
             self._skip_stack.pop()
 
     def handle_data(self, data):
-        if not self._skip_stack and data.strip():
-            self.parts.append(data.strip())
+        if self._skip_stack or not data.strip():
+            return
+        self.parts.append(data.strip())
+        if self._main_depth:
+            self.main_parts.append(data.strip())
 
 
 def extract_text(html):
@@ -104,7 +114,7 @@ def extract_text(html):
         pass
     parser = _TextExtractor()
     parser.feed(html)
-    return "\n".join(parser.parts)
+    return "\n".join(parser.main_parts or parser.parts)
 
 
 def english_stopword_ratio(text):
