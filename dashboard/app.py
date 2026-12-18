@@ -54,6 +54,7 @@ def build_app(db_path, reports_dir):
             with gr.Tab("Raw articles"):
                 status = gr.Dropdown(choices=[None, "pending", "success", "bad", "blocked"], label="Status")
                 articles = gr.Dataframe(label="articles")
+                article_detail_md = gr.Markdown("_click a row to see the full article_")
             with gr.Tab("Rejected & blocked"):
                 bad = gr.Dataframe(label="bad_content + blocked fetches")
             with gr.Tab("Fundamentals"):
@@ -101,6 +102,29 @@ def build_app(db_path, reports_dir):
                 reports_gallery_view(),
             )
 
+        def show_article(a, b):
+            df = a if isinstance(a, pd.DataFrame) else (b if isinstance(b, pd.DataFrame) else None)
+            evt = b if df is a else a
+            if df is None or getattr(evt, "index", None) is None:
+                return "_click a row to see the full article_"
+            row = evt.index[0]
+            if row >= len(df):
+                return "_row out of range_"
+            detail = with_conn(queries.article_detail)(int(df.iloc[row, 0]))
+            if detail is None:
+                return "_article not found_"
+            content = detail["content"] or f"_(no content fetched — status={detail['status']})_"
+            return (
+                f"### #{detail['id']} {detail['headline']}\n\n"
+                f"- ticker: **{detail['ticker']}** · source: {detail['source'] or 'n/a'} · "
+                f"status: **{detail['status']}** · attempts: {detail['attempts']}\n"
+                f"- published: {detail['published_date']} {detail['published_time'] or ''} · "
+                f"discovered: {detail['discovered_at']}\n"
+                f"- url: {detail['url']}\n"
+                + (f"- last error: `{detail['last_error']}`\n" if detail["last_error"] else "")
+                + f"\n**content ({detail['content_chars']} chars):**\n\n{content}"
+            )
+
         outputs = [health, articles, bad, funds, clean_df, runs, scores, cov,
                    dist, dis, checks, reports_md, reports_gallery]
 
@@ -116,6 +140,7 @@ def build_app(db_path, reports_dir):
 
         refresh.click(refresh_all, inputs=[ticker, model, status], outputs=outputs)
         demo.load(refresh_all, inputs=[ticker, model, status], outputs=outputs)
+        articles.select(show_article, inputs=[articles], outputs=article_detail_md)
     return demo
 
 
