@@ -1,8 +1,9 @@
-beautifulsoup4>=4.12
-# Part 3+ (sentiment scoring); the rest of the pipeline stays stdlib-only:
-torch>=2.0
-transformers>=4.40
+beautifulsoup4==4.15.0
+# Part 3+ (sentiment scoring); the rest of the pipeline stays stdlib-only.
+# Pinned for reproducible tokenization/inference (issue #14):
+torch==2.9.1
+transformers==4.57.3
 # Part 4/5 charts (report.py degrades to markdown-only when absent):
-matplotlib>=3.8
+matplotlib==3.10.8
 # optional, used for article text extraction when installed (stdlib fallback otherwise):
-# trafilatura>=1.8
+# trafilatura==2.0.0

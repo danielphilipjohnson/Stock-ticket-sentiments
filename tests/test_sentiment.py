@@ -175,6 +175,29 @@ class TestCli(TempDbTestCase):
         self.assertEqual([r["label"] for r in rows], ["positive", "negative"])
         conn.close()
 
+    def test_distinct_text_sources_detects_mixed_scores(self):
+        self.seed_clean(("Markets rally today", "Shares plunge on weak guidance"))
+        rows = self.conn.execute("SELECT id FROM clean_articles ORDER BY id").fetchall()
+        model = sentiment.model_tag("cardiffnlp")
+        for i, row in enumerate(rows):
+            ts = "headline" if i == 0 else "content_first"
+            self.conn.execute(
+                "INSERT INTO sentiment_scores (clean_id, model, label, confidence, scored_at, text_source) VALUES (?,?,?,?,?,?)",
+                (row["id"], model, "positive", 0.9, util.iso(util.utcnow()), ts),
+            )
+        self.conn.commit()
+        sources = db.distinct_text_sources(self.conn, model=model)
+        self.assertEqual(set(sources), {"headline", "content_first"})
+        sources = db.distinct_text_sources(self.conn, model=sentiment.model_tag("distilbert"))
+        self.assertEqual(sources, [])
+
+    def test_score_pending_snapshots_text_source(self):
+        seed_article(self.conn, "Markets rally today")
+        clean.build_clean_articles(self.conn, text_source="content_first")
+        sentiment.score_pending(self.conn, "cardiffnlp", scorer=keyword_scorer(lambda t: "positive"))
+        row = self.conn.execute("SELECT text_source FROM sentiment_scores").fetchone()
+        self.assertEqual(row["text_source"], "content_first")
+
     def test_main_all_runs_every_model(self):
         self.seed_clean(("Markets rally today",))
         self.conn.close()

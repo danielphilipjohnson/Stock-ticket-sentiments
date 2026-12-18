@@ -124,7 +124,7 @@ class TestCompare(TempDbTestCase):
         cov = compare_models.fetch_coverage(
             self.conn, sentiment.model_tag("cardiffnlp"), sentiment.model_tag("distilbert"))
         md = compare_models.render_markdown(comp, cov, "2026-12-04", "cardiffnlp@a", "distilbert@b")
-        for needle in ("agreement rate: 50.0%", "Confusion matrix", "Rally fades late", "no neutral"):
+        for needle in ("agreement rate: 50.0%", "Confusion matrix", "Rally fades late", "negative | positive"):
             self.assertIn(needle, md)
 
     def test_cli_writes_report(self):
@@ -134,6 +134,69 @@ class TestCompare(TempDbTestCase):
         self.assertEqual(rc, 0)
         files = os.listdir(out)
         self.assertTrue(any(f.startswith("model_comparison_") and f.endswith(".md") for f in files))
+
+
+class TestConfusionMatrixColumns(TempDbTestCase):
+    def test_columns_derived_from_3class_secondary(self):
+        seed_article(self.conn, "Shares surge on approval")
+        seed_article(self.conn, "Stock flat on update")
+        seed_article(self.conn, "Stock plunges on weak data")
+        clean.build_clean_articles(self.conn)
+        clean_rows = self.conn.execute("SELECT id FROM clean_articles ORDER BY id").fetchall()
+        primary_labels = ["positive", "neutral", "negative"]
+        secondary_labels = ["positive", "neutral", "negative"]
+        for crow, plabel, slabel in zip(clean_rows, primary_labels, secondary_labels):
+            for key, label in (("cardiffnlp", plabel), ("distilbert", slabel)):
+                self.conn.execute(
+                    "INSERT INTO sentiment_scores (clean_id, model, label, confidence, scored_at) VALUES (?,?,?,?,?)",
+                    (crow["id"], sentiment.model_tag(key), label, 0.9, util.iso(util.utcnow())),
+                )
+        self.conn.commit()
+        rows = compare_models.fetch_shared(
+            self.conn, sentiment.model_tag("cardiffnlp"), sentiment.model_tag("distilbert"))
+        comp = compare_models.compute_comparison(rows)
+        self.assertEqual(comp["confusion_cols"], ["negative", "neutral", "positive"])
+        self.assertEqual(set(comp["confusion"]["positive"]), {"negative", "neutral", "positive"})
+        self.assertEqual(comp["confusion"]["positive"]["positive"], 1)
+
+    def test_columns_derived_from_2class_secondary_unchanged(self):
+        seed_article(self.conn, "Shares surge on approval")
+        seed_article(self.conn, "Stock plunges on weak data")
+        clean.build_clean_articles(self.conn)
+        clean_rows = self.conn.execute("SELECT id FROM clean_articles ORDER BY id").fetchall()
+        for crow, slabel in zip(clean_rows, ["positive", "negative"]):
+            for key, label in (("cardiffnlp", "positive" if slabel == "positive" else "negative"),
+                               ("distilbert", slabel)):
+                self.conn.execute(
+                    "INSERT INTO sentiment_scores (clean_id, model, label, confidence, scored_at) VALUES (?,?,?,?,?)",
+                    (crow["id"], sentiment.model_tag(key), label, 0.9, util.iso(util.utcnow())),
+                )
+        self.conn.commit()
+        rows = compare_models.fetch_shared(
+            self.conn, sentiment.model_tag("cardiffnlp"), sentiment.model_tag("distilbert"))
+        comp = compare_models.compute_comparison(rows)
+        self.assertEqual(comp["confusion_cols"], ["negative", "positive"])
+
+
+class TestMarkdownEscaping(TempDbTestCase):
+    def test_escapes_pipes_in_disagreement_headlines(self):
+        seed_article(self.conn, "SLGL | upgrade | announced")
+        clean.build_clean_articles(self.conn)
+        crow = self.conn.execute("SELECT id FROM clean_articles").fetchone()
+        for key, label, conf in (("cardiffnlp", "positive", 0.9), ("distilbert", "negative", 0.85)):
+            self.conn.execute(
+                "INSERT INTO sentiment_scores (clean_id, model, label, confidence, scored_at) VALUES (?,?,?,?,?)",
+                (crow["id"], sentiment.model_tag(key), label, conf, util.iso(util.utcnow())),
+            )
+        self.conn.commit()
+        rows = compare_models.fetch_shared(
+            self.conn, sentiment.model_tag("cardiffnlp"), sentiment.model_tag("distilbert"))
+        comp = compare_models.compute_comparison(rows)
+        cov = compare_models.fetch_coverage(
+            self.conn, sentiment.model_tag("cardiffnlp"), sentiment.model_tag("distilbert"))
+        md = compare_models.render_markdown(comp, cov, "2026-12-04", "cardiffnlp@a", "distilbert@b")
+        self.assertIn("SLGL \\| upgrade \\| announced", md)
+        self.assertNotIn("| SLGL | upgrade |", md)
 
 
 if __name__ == "__main__":

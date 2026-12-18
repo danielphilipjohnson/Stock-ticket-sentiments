@@ -118,26 +118,30 @@ def build_clean_articles(conn, text_source=TEXT_SOURCE, min_chars=MIN_TEXT_CHARS
         for row in conn.execute("SELECT id, article_id FROM clean_articles").fetchall()
     }
     for cand in kept:
-        values = {**cand, "cleaned_at": cleaned_at}
+        values = {**cand, "text_source": text_source, "cleaned_at": cleaned_at}
         if cand["article_id"] in existing:
             conn.execute(
                 """UPDATE clean_articles SET ticker=:ticker, source=:source, url_norm=:url_norm,
                    published_at=:published_at, headline_clean=:headline_clean,
                    content_clean=:content_clean, text=:text, text_hash=:text_hash,
-                   cleaned_at=:cleaned_at WHERE id=:id""",
+                   text_source=:text_source, cleaned_at=:cleaned_at WHERE id=:id""",
                 {**values, "id": existing[cand["article_id"]]},
             )
         else:
             conn.execute(
                 """INSERT INTO clean_articles
                    (article_id, ticker, source, url_norm, published_at, headline_clean,
-                    content_clean, text, text_hash, cleaned_at)
+                    content_clean, text, text_hash, text_source, cleaned_at)
                    VALUES (:article_id, :ticker, :source, :url_norm, :published_at, :headline_clean,
-                           :content_clean, :text, :text_hash, :cleaned_at)""",
+                           :content_clean, :text, :text_hash, :text_source, :cleaned_at)""",
                 values,
             )
+    conn.execute(
+        "INSERT INTO clean_runs (cleaned_at, text_source, rows_in, rows_out) VALUES (?, ?, ?, ?)",
+        (cleaned_at, text_source, len(rows), len(kept)),
+    )
     conn.commit()
-    return {"rows_in": len(rows), "rows_out": len(kept), "reasons": reasons}
+    return {"rows_in": len(rows), "rows_out": len(kept), "reasons": reasons, "text_source": text_source}
 
 
 def cmd_clean(args):

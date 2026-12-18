@@ -121,6 +121,17 @@ class TestCompute(TempDbTestCase):
         self.assertEqual(report.resolve_model("custom@abc1234"), "custom@abc1234")
 
 
+class TestMarkdownEscaping(TempDbTestCase):
+    def test_escapes_pipes_and_newlines_in_headline_cells(self):
+        seed_scored(self.conn, [
+            ("SLGL | merger | talks advance", "positive", 0.95, "2026-12-03", "09:30AM", "slgl"),
+        ])
+        rep = report.compute_report(self.conn, "SLGL", sentiment.model_tag("cardiffnlp"))
+        md = report.render_markdown(rep, "2026-12-04")
+        self.assertIn("SLGL \\| merger \\| talks advance", md)
+        self.assertNotIn("| SLGL | merger |", md)
+
+
 class TestCli(TempDbTestCase):
     def test_main_writes_markdown_report(self):
         seed_scored(self.conn, ROWS)
@@ -134,6 +145,19 @@ class TestCli(TempDbTestCase):
     def test_main_empty_ticker_returns_nonzero(self):
         self.conn.close()
         rc = report.main(["--db", self.db_path, "--ticker", "ZZZZ", "--out", self.tmp.name])
+        self.assertEqual(rc, 1)
+
+    def test_watchlist_returns_zero_when_some_tickers_have_scores(self):
+        seed_scored(self.conn, [
+            ("SLGL shares surge", "positive", 0.9, "2026-12-03", "09:30AM", "slgl"),
+        ])
+        self.conn.close()
+        rc = report.main(["--db", self.db_path, "--watchlist", "--out", self.tmp.name])
+        self.assertEqual(rc, 0)
+
+    def test_watchlist_returns_nonzero_when_all_tickers_empty(self):
+        self.conn.close()
+        rc = report.main(["--db", self.db_path, "--watchlist", "--out", self.tmp.name])
         self.assertEqual(rc, 1)
 
 

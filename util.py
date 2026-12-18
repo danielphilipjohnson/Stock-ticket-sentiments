@@ -37,6 +37,14 @@ def backoff_dt(attempts, now):
     return now + timedelta(hours=hours)
 
 
+def md_escape(text):
+    """Escape a string for safe interpolation inside a markdown table cell:
+    pipes become \\| and newlines become spaces."""
+    if text is None:
+        return ""
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
 def finviz_published_utc(published_date, published_time):
     """finviz published_date (ISO date) + published_time (e.g. '09:30AM') are
     America/New_York wall time -> ISO 8601 UTC string. None when unparseable."""

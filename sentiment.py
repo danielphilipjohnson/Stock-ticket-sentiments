@@ -79,7 +79,7 @@ def build_pipeline(model_key):
 
 
 def select_unscored(conn, model, ticker=None, limit=None):
-    sql = """SELECT c.id, c.ticker, c.published_at, c.text FROM clean_articles c
+    sql = """SELECT c.id, c.ticker, c.published_at, c.text, c.text_source FROM clean_articles c
              WHERE NOT EXISTS (
                  SELECT 1 FROM sentiment_scores s
                  WHERE s.clean_id = c.id AND s.model = ?
@@ -123,9 +123,9 @@ def score_pending(conn, model_key, scorer=None, ticker=None, limit=None,
             confidence = float(result.get("score", result.get("confidence", 0.0)))
             conn.execute(
                 """INSERT OR IGNORE INTO sentiment_scores
-                   (clean_id, model, label, confidence, scored_at)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (row["id"], model, label, confidence, scored_at),
+                   (clean_id, model, label, confidence, scored_at, text_source)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (row["id"], model, label, confidence, scored_at, row["text_source"]),
             )
             labels[label] += 1
         progress(f"[{model}] scored {min(start + batch_size, total)}/{total}")
@@ -137,6 +137,11 @@ def cmd_score(args):
     conn = db.get_conn(args.db)
     models = list(MODEL_CHOICES) if args.all else [args.model]
     for model_key in models:
+        model = model_tag(model_key)
+        sources = db.distinct_text_sources(conn, model=model)
+        if len(sources) > 1:
+            print(f"warning: scores for {model} span multiple TEXT_SOURCE values "
+                  f"({', '.join(sources)}); comparisons may not be apples-to-apples")
         summary = score_pending(
             conn, model_key, ticker=args.ticker, limit=args.limit, progress=print,
         )

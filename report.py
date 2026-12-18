@@ -16,7 +16,7 @@ from pathlib import Path
 import db
 import scrape
 import sentiment
-from util import utcnow
+from util import md_escape, utcnow
 
 LABEL_SCORE = {"positive": 1.0, "neutral": 0.0, "negative": -1.0}
 LABEL_ORDER = ("negative", "neutral", "positive")
@@ -169,8 +169,8 @@ def render_markdown(rep, date_str):
             lines.append("| --- | --- | --- | --- |")
             for item in rep["top"][label]:
                 lines.append(
-                    f"| {item['headline']} | {item['confidence']:.3f} | "
-                    f"{item['published_at'] or 'n/a'} | {item['source'] or 'n/a'} |"
+                    f"| {md_escape(item['headline'])} | {item['confidence']:.3f} | "
+                    f"{md_escape(item['published_at']) or 'n/a'} | {md_escape(item['source']) or 'n/a'} |"
                 )
         else:
             lines.append("_none_")
@@ -230,7 +230,7 @@ def cmd_report(args):
     out_dir.mkdir(parents=True, exist_ok=True)
     date_str = utcnow().date().isoformat()
     conn = db.get_conn(args.db)
-    rc = 0
+    empty_tickers = []
     for ticker in tickers:
         ticker = ticker.upper()
         t0 = time.perf_counter()
@@ -253,9 +253,12 @@ def cmd_report(args):
         print(f"  report: {md_path}" + (f" + {len(charts)} charts" if charts else ""))
         print(f"  cpu time: {time.perf_counter() - t0:.1f}s")
         if bd["total"] == 0:
-            rc = 1
+            empty_tickers.append(ticker)
+            print(f"  warning: no scores yet for {ticker}")
     conn.close()
-    return rc
+    if args.watchlist:
+        return 1 if len(empty_tickers) == len(tickers) else 0
+    return 1 if empty_tickers else 0
 
 
 def build_parser():
