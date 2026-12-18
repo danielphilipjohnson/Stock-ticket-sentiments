@@ -9,6 +9,7 @@ CLI: ingest TICKER... [--force] | content [--limit n] | run TICKER |
 """
 
 import argparse
+import random
 import sys
 import time
 from urllib.parse import urlparse
@@ -21,6 +22,15 @@ from util import backoff_dt, iso, utcnow
 DEFAULT_COOLDOWN_HOURS = 6
 DEFAULT_CONTENT_LIMIT = 20
 BLOCKED_HTTP_STATUS = {401, 402, 403, 404, 429}
+# Polite-delay range between network requests: a random pick in [1s, 50s]
+# looks less robotic than a fixed 1s and stays well clear of rate limits.
+POLITE_SLEEP_MIN_S = 1.0
+POLITE_SLEEP_MAX_S = 50.0
+
+
+def polite_delay(rng=None):
+    """Random polite delay in seconds, uniform in [POLITE_SLEEP_MIN_S, POLITE_SLEEP_MAX_S]."""
+    return (rng if rng is not None else random).uniform(POLITE_SLEEP_MIN_S, POLITE_SLEEP_MAX_S)
 DEFAULT_WATCHLIST = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "META", "GOOGL", "AMD", "PLTR", "SLGL"]
 # Phase 3 hire trigger (named): watchlist beyond this many tickers per session
 # means the pipeline has outgrown the single-session design.
@@ -58,7 +68,7 @@ def ingest_ticker(conn, ticker, force=False, cooldown_hours=DEFAULT_COOLDOWN_HOU
 
 
 def fetch_pending_content(conn, limit=DEFAULT_CONTENT_LIMIT, fetcher=finviz.http_get,
-                          sleep_per_domain=1.0, now=None):
+                          sleep_per_domain=None, now=None, rng=None):
     now = now or utcnow()
     rows = db.select_pending(conn, iso(now), limit)
     existing_hashes = list(db.success_content_hashes(conn))
@@ -66,9 +76,10 @@ def fetch_pending_content(conn, limit=DEFAULT_CONTENT_LIMIT, fetcher=finviz.http
     results = {"success": 0, "bad": 0, "blocked": 0, "retry": 0}
     for row in rows:
         domain = urlparse(row["url_norm"]).netloc.lower()
+        delay = sleep_per_domain if sleep_per_domain is not None else polite_delay(rng)
         elapsed = time.monotonic() - domain_last_fetch.get(domain, 0.0)
-        if elapsed < sleep_per_domain:
-            time.sleep(sleep_per_domain - elapsed)
+        if elapsed < delay:
+            time.sleep(delay - elapsed)
         domain_last_fetch[domain] = time.monotonic()
         attempts = row["attempts"] + 1
         try:
@@ -103,7 +114,7 @@ def cmd_ingest(args):
         try:
             result = ingest_ticker(
                 conn, ticker, force=args.force, cooldown_hours=args.cooldown_hours,
-                sleep_before=1.0 if i > 0 else 0.0,
+                sleep_before=polite_delay() if i > 0 else 0.0,
             )
         except finviz.FetchError as e:
             print(f"{ticker}: finviz fetch failed ({e}), skipping")
@@ -146,7 +157,7 @@ def cmd_watchlist(args):
     for i, ticker in enumerate(DEFAULT_WATCHLIST):
         try:
             result = ingest_ticker(conn, ticker, force=args.force,
-                                   sleep_before=1.0 if i > 0 else 0.0)
+                                   sleep_before=polite_delay() if i > 0 else 0.0)
         except finviz.FetchError as e:
             print(f"{ticker}: finviz fetch failed ({e}), skipping")
             continue

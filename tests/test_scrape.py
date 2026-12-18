@@ -303,6 +303,55 @@ class TestCli(TempDbTestCase):
         self.assertEqual(calls, ["BAD", "SLGL"])
 
 
+class TestPoliteDelay(unittest.TestCase):
+    def test_delay_within_bounds(self):
+        for _ in range(200):
+            d = scrape.polite_delay()
+            self.assertGreaterEqual(d, scrape.POLITE_SLEEP_MIN_S)
+            self.assertLessEqual(d, scrape.POLITE_SLEEP_MAX_S)
+        self.assertEqual(scrape.POLITE_SLEEP_MIN_S, 1.0)
+        self.assertEqual(scrape.POLITE_SLEEP_MAX_S, 50.0)
+
+    def test_seeded_rng_is_deterministic(self):
+        import random
+        a = [scrape.polite_delay(random.Random(42)) for _ in range(5)]
+        b = [scrape.polite_delay(random.Random(42)) for _ in range(5)]
+        self.assertEqual(a, b)
+
+    def test_fetch_pending_content_draws_random_delay_when_unset(self):
+        import os
+        import tempfile
+        from unittest import mock
+        tmp = tempfile.TemporaryDirectory()
+        conn = db.get_conn(os.path.join(tmp.name, "t.db"))
+        conn.execute(
+            """INSERT INTO articles (ticker, url, url_norm, headline, headline_hash,
+                 discovered_at, status) VALUES ('SLGL','https://a.example/1','https://a.example/1','h','h','now','pending')"""
+        )
+        conn.commit()
+        with mock.patch("scrape.polite_delay", return_value=7.5) as pd, \
+             mock.patch("scrape.time.sleep") as slp, \
+             mock.patch("scrape.time.monotonic", side_effect=[0.0, 0.0, 1.0]), \
+             mock.patch("scrape.finviz.http_get", return_value=(200, "x")):
+            scrape.fetch_pending_content(conn, limit=1, fetcher=lambda url: (200, SHORT_ARTICLE_HTML))
+        pd.assert_called_once()
+        slp.assert_called_once_with(7.5)
+        conn.close()
+        tmp.cleanup()
+
+    def test_cmd_watchlist_uses_polite_delay_between_tickers(self):
+        from unittest import mock
+        delays = []
+        with mock.patch("scrape.ingest_ticker") as it, \
+             mock.patch("scrape.fetch_pending_content", return_value={"success": 0, "bad": 0, "blocked": 0, "retry": 0}), \
+             mock.patch("scrape.polite_delay", side_effect=lambda: delays.append(1) or 3.0), \
+             mock.patch("db.get_conn"):
+            it.return_value = {"ticker": "X", "skipped": False, "new_articles": 0, "total_news": 0}
+            args = type("A", (), {"db": ":memory:", "force": False, "limit": 1})()
+            scrape.cmd_watchlist(args)
+        self.assertEqual(len(delays), len(scrape.DEFAULT_WATCHLIST) - 1)
+
+
 class TestHireTriggerWatchlist(unittest.TestCase):
     def test_constant_is_named_and_equals_10(self):
         self.assertEqual(scrape.HIRE_TRIGGER_MAX_SESSION_TICKERS, 10)
