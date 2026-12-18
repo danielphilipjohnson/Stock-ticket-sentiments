@@ -84,6 +84,19 @@ class TestQueries(TempDbTestCase):
         self.assertEqual(len(queries.list_articles(self.conn, status="pending")), 3)
         self.assertEqual(len(queries.list_articles(self.conn, ticker="aapl", status="pending")), 1)
 
+    def test_list_rejected_includes_blocked_fetches(self):
+        self.conn.execute(
+            "UPDATE articles SET status='blocked', last_error='HTTP 403: Forbidden' WHERE id=1")
+        db.mark_content_bad(self.conn, 2, 1, "paywall:subscribe now", util.iso(util.utcnow()), 200, "excerpt")
+        self.conn.commit()
+        rows = queries.list_rejected(self.conn)
+        kinds = {r["kind"] for r in rows}
+        self.assertEqual(kinds, {"content", "fetch"})
+        fetch_row = next(r for r in rows if r["kind"] == "fetch")
+        self.assertIn("403", fetch_row["reason"])
+        content_row = next(r for r in rows if r["kind"] == "content")
+        self.assertIn("paywall", content_row["reason"])
+
     def test_list_fundamentals_and_clean(self):
         self.assertEqual(len(queries.list_fundamentals(self.conn, ticker="slgl")), 1)
         self.assertEqual(len(queries.list_clean_articles(self.conn, ticker="SLGL")), 2)
