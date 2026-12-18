@@ -59,7 +59,15 @@ CREATE TABLE IF NOT EXISTS clean_articles (
     content_clean TEXT,
     text TEXT NOT NULL,
     text_hash TEXT NOT NULL,
+    text_source TEXT NOT NULL DEFAULT 'headline',
     cleaned_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS clean_runs (
+    id INTEGER PRIMARY KEY,
+    cleaned_at TEXT NOT NULL,
+    text_source TEXT NOT NULL,
+    rows_in INTEGER NOT NULL,
+    rows_out INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sentiment_scores (
     id INTEGER PRIMARY KEY,
@@ -68,6 +76,7 @@ CREATE TABLE IF NOT EXISTS sentiment_scores (
     label TEXT NOT NULL,
     confidence REAL NOT NULL,
     scored_at TEXT NOT NULL,
+    text_source TEXT NOT NULL DEFAULT 'headline',
     UNIQUE(clean_id, model)
 );
 """
@@ -175,3 +184,14 @@ def mark_fetch_error(conn, article_id, status, attempts, next_retry_at, error):
            WHERE id=?""",
         (status, attempts, next_retry_at, error, article_id),
     )
+
+
+def distinct_text_sources(conn, model=None):
+    """Distinct text_source values recorded on sentiment_scores rows.
+    Used to warn when a comparison spans mixed TEXT_SOURCE rebuilds."""
+    sql = "SELECT DISTINCT text_source FROM sentiment_scores"
+    params = []
+    if model:
+        sql += " WHERE model = ?"
+        params.append(model)
+    return [row["text_source"] for row in conn.execute(sql, params).fetchall()]

@@ -205,6 +205,29 @@ class TestBuildCleanArticles(TempDbTestCase):
         rc = clean.main(["--db", self.db_path])
         self.assertEqual(rc, 0)
 
+    def test_records_text_source_on_rows_and_clean_runs(self):
+        seed_article(self.conn, "Markets rally as tech leads gains")
+        summary = clean.build_clean_articles(self.conn, text_source="headline")
+        self.assertEqual(summary["text_source"], "headline")
+        row = self.conn.execute("SELECT text_source FROM clean_articles").fetchone()
+        self.assertEqual(row["text_source"], "headline")
+        run = self.conn.execute("SELECT text_source, rows_in, rows_out FROM clean_runs").fetchone()
+        self.assertEqual(run["text_source"], "headline")
+        self.assertEqual(run["rows_in"], 1)
+        self.assertEqual(run["rows_out"], 1)
+
+    def test_rebuild_with_different_text_source_updates_column(self):
+        body = "Full article body with plenty of text to score here."
+        seed_article(self.conn, "Headline one", url="https://example.com/a1",
+                     status="success", content=body)
+        clean.build_clean_articles(self.conn, text_source="headline")
+        clean.build_clean_articles(self.conn, text_source="content_first")
+        row = self.conn.execute("SELECT text, text_source FROM clean_articles").fetchone()
+        self.assertEqual(row["text"], body)
+        self.assertEqual(row["text_source"], "content_first")
+        runs = self.conn.execute("SELECT text_source FROM clean_runs ORDER BY id").fetchall()
+        self.assertEqual([r["text_source"] for r in runs], ["headline", "content_first"])
+
 
 if __name__ == "__main__":
     unittest.main()

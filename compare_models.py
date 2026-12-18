@@ -16,7 +16,7 @@ from pathlib import Path
 import db
 from report import LABEL_ORDER, LABEL_SCORE
 from sentiment import model_tag
-from util import utcnow
+from util import md_escape, utcnow
 
 PRIMARY = "cardiffnlp"
 SECONDARY = "distilbert"
@@ -69,7 +69,8 @@ def compute_comparison(rows):
         1 for r in rows
         if abs(LABEL_SCORE[r["primary_label"]] - LABEL_SCORE[r["secondary_label"]]) == 2
     )
-    confusion = {p: dict.fromkeys(("negative", "positive"), 0) for p in LABEL_ORDER}
+    secondary_cols = [lbl for lbl in LABEL_ORDER if any(r["secondary_label"] == lbl for r in rows)]
+    confusion = {p: dict.fromkeys(secondary_cols, 0) for p in LABEL_ORDER}
     for r in rows:
         confusion[r["primary_label"]][r["secondary_label"]] += 1
     stats = {}
@@ -100,6 +101,7 @@ def compute_comparison(rows):
         "agreement_rate": (agree / n) if n else 0.0,
         "strong_disagreement_rate": (strong / n) if n else 0.0,
         "confusion": confusion,
+        "confusion_cols": secondary_cols,
         "stats": stats,
         "disagreements": disagreements,
     }
@@ -123,13 +125,13 @@ def render_markdown(comp, coverage, date_str, primary, secondary):
         f"- agreement rate: {comp['agreement_rate'] * 100:.1f}%",
         f"- strong disagreement (positive vs negative): {comp['strong_disagreement_rate'] * 100:.1f}%",
         "",
-        "## Confusion matrix (rows = primary, cols = secondary; secondary has no neutral)",
+        "## Confusion matrix (rows = primary, cols = secondary)",
         "",
-        "| primary \\ secondary | negative | positive |",
-        "| --- | --- | --- |",
+        "| primary \\ secondary | " + " | ".join(comp["confusion_cols"]) + " |",
+        "| --- | " + " | ".join("---" for _ in comp["confusion_cols"]) + " |",
     ]
     for p in LABEL_ORDER:
-        lines.append(f"| {p} | {comp['confusion'][p]['negative']} | {comp['confusion'][p]['positive']} |")
+        lines.append(f"| {p} | " + " | ".join(str(comp["confusion"][p][c]) for c in comp["confusion_cols"]) + " |")
     for key, title in (("primary", "Primary"), ("secondary", "Secondary")):
         st = comp["stats"][key]
         lines += ["", f"## {title} stats", "",
@@ -142,7 +144,7 @@ def render_markdown(comp, coverage, date_str, primary, secondary):
               "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for d in comp["disagreements"]:
         lines.append(
-            f"| {d['clean_id']} | {d['ticker']} | {d['published_at'] or 'n/a'} | {d['headline']} "
+            f"| {d['clean_id']} | {d['ticker']} | {md_escape(d['published_at']) or 'n/a'} | {md_escape(d['headline'])} "
             f"| {d['primary_label']} | {d['primary_conf']:.2f} | "
             f"{d['secondary_label']} | {d['secondary_conf']:.2f} | {d['delta']:+.0f} |"
         )
@@ -157,7 +159,7 @@ def render_confusion_png(comp, out_dir, date_str, primary, secondary):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    cols = ("negative", "positive")
+    cols = comp["confusion_cols"]
     matrix = [[comp["confusion"][p][c] for c in cols] for p in LABEL_ORDER]
     fig, ax = plt.subplots()
     im = ax.imshow(matrix, cmap="Blues")
@@ -165,7 +167,7 @@ def render_confusion_png(comp, out_dir, date_str, primary, secondary):
     ax.set_yticks(range(len(LABEL_ORDER)), LABEL_ORDER)
     ax.set_xlabel(secondary)
     ax.set_ylabel(primary)
-    ax.set_title("Confusion matrix (3x2: secondary has no neutral)")
+    ax.set_title(f"Confusion matrix ({len(LABEL_ORDER)}x{len(cols)})")
     for i, p in enumerate(LABEL_ORDER):
         for j, c in enumerate(cols):
             ax.text(j, i, matrix[i][j], ha="center", va="center")
@@ -180,6 +182,11 @@ def cmd_compare(args):
     primary = model_tag(PRIMARY)
     secondary = model_tag(SECONDARY)
     conn = db.get_conn(args.db)
+    for m in (primary, secondary):
+        sources = db.distinct_text_sources(conn, model=m)
+        if len(sources) > 1:
+            print(f"warning: scores for {m} span multiple TEXT_SOURCE values "
+                  f"({', '.join(sources)}); comparisons may not be apples-to-apples")
     coverage = fetch_coverage(conn, primary, secondary)
     rows = fetch_shared(conn, primary, secondary, ticker=args.ticker)
     if args.sample is not None and args.sample < len(rows):
