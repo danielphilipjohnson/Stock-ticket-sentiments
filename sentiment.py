@@ -5,7 +5,7 @@ Scores every unscored clean_articles.text with a Hugging Face model running
 locally on CPU and writes sentiment_scores (UNIQUE(clean_id, model), so
 re-runs never double-score).
 
-CLI: python sentiment.py [--db PATH] [--model cardiffnlp|distilbert]
+CLI: python sentiment.py [--db PATH] [--model cardiffnlp|finbert|distilbert]
                           [--ticker SLGL] [--limit n] [--all]
 """
 
@@ -23,6 +23,10 @@ MODEL_CHOICES = {
     "cardiffnlp": (
         "cardiffnlp/twitter-roberta-base-sentiment-latest",
         "3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7",
+    ),
+    "finbert": (
+        "ProsusAI/finbert",
+        "0bc2ac10dda6929bcb1f77ccc43c7ec5c424f031",
     ),
     "distilbert": (
         "distilbert/distilbert-base-uncased-finetuned-sst-2-english",
@@ -50,21 +54,20 @@ def canonical_label(raw_label, id2label=None):
     label = str(raw_label).strip().lower()
     if id2label and label.startswith("label_"):
         try:
-            mapped = id2label.get(int(label.split("_")[1]), id2label.get(label))
-            if mapped is not None:
-                label = str(mapped).strip().lower()
-        except (ValueError, AttributeError):
-            pass
-    if label.startswith("label_") and id2label:
-        try:
             index = int(label.split("_")[1])
         except ValueError:
             index = None
         if index is not None:
-            if len(id2label) == 3:
-                label = CANONICAL_LABELS[index]
-            elif len(id2label) == 2:
-                label = ("negative", "positive")[index]
+            mapped = id2label.get(index, id2label.get(str(index)))
+            if mapped is not None:
+                mapped_label = str(mapped).strip().lower()
+                if not mapped_label.startswith("label_"):
+                    label = mapped_label
+            if label.startswith("label_") and 0 <= index < len(id2label):
+                if len(id2label) == 3:
+                    label = CANONICAL_LABELS[index]
+                elif len(id2label) == 2:
+                    label = ("negative", "positive")[index]
     label = LABEL_ALIASES.get(label, label)
     if label not in CANONICAL_LABELS:
         raise ValueError(f"cannot map model label {raw_label!r} to {CANONICAL_LABELS}")

@@ -3,23 +3,33 @@
 
 Compares cardiffnlp vs distilbert scores already in sentiment_scores
 (read-only; never scores anything itself): coverage, agreement rate,
-3x2 confusion matrix, per-model stats, and the disagreement table.
+3x2 confusion matrix, per-model stats, and the disagreement table. With
+--labels, evaluates cardiffnlp, finbert, and distilbert against the same
+human-labelled rows.
 
 CLI: python compare_models.py [--sample N] [--ticker SLGL] [--out reports/]
+     python compare_models.py --labels labels.csv [--ticker SLGL] [--out reports/]
 """
 
 import argparse
+import csv
 import random
 import sys
 from pathlib import Path
 
 import db
 from report import LABEL_ORDER, LABEL_SCORE
-from sentiment import model_tag
+from sentiment import MODEL_CHOICES, model_tag
 from util import md_escape, utcnow
 
 PRIMARY = "cardiffnlp"
 SECONDARY = "distilbert"
+EVALUATION_MODELS = tuple(MODEL_CHOICES)
+MODEL_ROLES = {
+    "cardiffnlp": "general social media",
+    "finbert": "financial domain",
+    "distilbert": "general-purpose SST-2 baseline",
+}
 DEFAULT_OUT = Path(__file__).resolve().parent / "reports"
 SAMPLE_SEED = 0
 
@@ -60,6 +70,197 @@ def fetch_coverage(conn, primary, secondary):
     ).fetchone()["n"]
     return {"clean_total": total, "both": both,
             "only_primary": only_primary, "only_secondary": only_secondary}
+
+
+def load_human_labels(path):
+    labels = {}
+    with Path(path).open(newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None or not {"clean_id", "label"}.issubset(reader.fieldnames):
+            raise ValueError("label CSV must contain clean_id and label columns")
+        for line_number, row in enumerate(reader, start=2):
+            try:
+                clean_id = int((row["clean_id"] or "").strip())
+            except ValueError:
+                raise ValueError(f"line {line_number}: clean_id must be an integer") from None
+            if clean_id <= 0:
+                raise ValueError(f"line {line_number}: clean_id must be positive")
+            label = (row["label"] or "").strip().lower()
+            if label not in LABEL_ORDER:
+                raise ValueError(f"line {line_number}: label must be one of {LABEL_ORDER}")
+            if clean_id in labels:
+                raise ValueError(f"line {line_number}: duplicate clean_id {clean_id}")
+            labels[clean_id] = label
+    if not labels:
+        raise ValueError("label CSV contains no rows")
+    return labels
+
+
+def fetch_labelled_scores(conn, labels, model_keys=EVALUATION_MODELS, ticker=None):
+    model_tags = {key: model_tag(key) for key in model_keys}
+    tag_to_key = {tag: key for key, tag in model_tags.items()}
+    clean_rows = {}
+    label_ids = sorted(labels)
+    for start in range(0, len(label_ids), 500):
+        chunk = label_ids[start:start + 500]
+        id_placeholders = ",".join("?" for _ in chunk)
+        model_placeholders = ",".join("?" for _ in model_tags)
+        sql = f"""SELECT c.id AS clean_id, c.ticker, c.published_at, c.headline_clean,
+                         c.text_source, s.model, s.label AS predicted_label,
+                         s.confidence AS predicted_conf
+                  FROM clean_articles c
+                  LEFT JOIN sentiment_scores s ON s.clean_id = c.id
+                    AND s.text_source = c.text_source
+                    AND s.model IN ({model_placeholders})
+                  WHERE c.id IN ({id_placeholders})
+                  ORDER BY c.published_at, c.id"""
+        params = [*model_tags.values(), *chunk]
+        for row in conn.execute(sql, params):
+            clean_id = row["clean_id"]
+            entry = clean_rows.setdefault(clean_id, {
+                "clean_id": clean_id,
+                "ticker": row["ticker"],
+                "published_at": row["published_at"],
+                "headline": row["headline_clean"],
+                "text_source": row["text_source"],
+                "human_label": labels[clean_id],
+                "scores": {},
+            })
+            if row["model"] is not None:
+                entry["scores"][tag_to_key[row["model"]]] = {
+                    "label": row["predicted_label"],
+                    "confidence": row["predicted_conf"],
+                }
+    unknown_ids = sorted(set(labels) - set(clean_rows))
+    eligible = [
+        row for row in clean_rows.values()
+        if not ticker or row["ticker"] == ticker.upper()
+    ]
+    eligible.sort(key=lambda row: (row["published_at"] or "", row["clean_id"]))
+    rows = [
+        row for row in eligible
+        if all(key in row["scores"] for key in model_keys)
+    ]
+    coverage = {
+        "labelled": len(eligible),
+        "evaluated": len(rows),
+        "unknown_ids": unknown_ids,
+        "missing": {
+            key: sum(key not in row["scores"] for row in eligible)
+            for key in model_keys
+        },
+        "text_sources": sorted({row["text_source"] for row in rows}),
+    }
+    return rows, coverage
+
+
+def compute_evaluation(rows, model_keys=EVALUATION_MODELS):
+    results = {}
+    n = len(rows)
+    for key in model_keys:
+        confusion = {actual: dict.fromkeys(LABEL_ORDER, 0) for actual in LABEL_ORDER}
+        support = dict.fromkeys(LABEL_ORDER, 0)
+        predicted_totals = dict.fromkeys(LABEL_ORDER, 0)
+        correct = 0
+        confidence_total = 0.0
+        for row in rows:
+            actual = row["human_label"]
+            score = row["scores"][key]
+            predicted = score["label"]
+            confusion[actual][predicted] += 1
+            support[actual] += 1
+            predicted_totals[predicted] += 1
+            correct += actual == predicted
+            confidence_total += score["confidence"]
+        per_label = {}
+        for label in LABEL_ORDER:
+            true_positive = confusion[label][label]
+            precision = true_positive / predicted_totals[label] if predicted_totals[label] else 0.0
+            recall = true_positive / support[label] if support[label] else 0.0
+            f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+            per_label[label] = {
+                "precision": precision,
+                "recall": recall,
+                "f1": f1,
+                "support": support[label],
+            }
+        macro_labels = [
+            label for label in LABEL_ORDER
+            if support[label] or predicted_totals[label]
+        ]
+        macro_f1 = (
+            sum(per_label[label]["f1"] for label in macro_labels) / len(macro_labels)
+            if macro_labels else 0.0
+        )
+        results[key] = {
+            "n": n,
+            "accuracy": correct / n if n else 0.0,
+            "macro_f1": macro_f1,
+            "mean_confidence": confidence_total / n if n else 0.0,
+            "per_label": per_label,
+            "confusion": confusion,
+        }
+    return results
+
+
+def render_evaluation_markdown(comp, coverage, date_str, model_keys=EVALUATION_MODELS):
+    tags = ", ".join(f"`{model_tag(key)}`" for key in model_keys)
+    missing = ", ".join(f"{key}={coverage['missing'][key]}" for key in model_keys)
+    unknown = ", ".join(str(clean_id) for clean_id in coverage["unknown_ids"]) or "none"
+    sources = ", ".join(coverage["text_sources"]) or "none"
+    lines = [
+        f"# Human-labelled model evaluation ({date_str})",
+        f"models: {tags}",
+        "",
+        "## Dataset",
+        "",
+        f"- human-labelled rows in scope: {coverage['labelled']}",
+        f"- identical rows evaluated for every model: {coverage['evaluated']}",
+        f"- missing scores: {missing}",
+        f"- unknown clean_ids: {unknown}",
+        f"- text sources: {sources}",
+        "",
+        "Only rows with a score for every model are evaluated. Macro F1 includes labels",
+        "present in the human labels or model predictions.",
+        "",
+        "## Overall metrics",
+        "",
+        "| model | role | accuracy | macro F1 | mean confidence |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for key in model_keys:
+        metrics = comp[key]
+        lines.append(
+            f"| {key} | {MODEL_ROLES.get(key, '')} | {metrics['accuracy'] * 100:.1f}% "
+            f"| {metrics['macro_f1']:.3f} | {metrics['mean_confidence']:.3f} |"
+        )
+    lines += [
+        "",
+        "## Per-class metrics",
+        "",
+        "| model | label | precision | recall | F1 | support |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for key in model_keys:
+        for label in LABEL_ORDER:
+            metrics = comp[key]["per_label"][label]
+            lines.append(
+                f"| {key} | {label} | {metrics['precision']:.3f} | {metrics['recall']:.3f} "
+                f"| {metrics['f1']:.3f} | {metrics['support']} |"
+            )
+    lines += ["", "## Confusion matrices (rows = human, cols = predicted)", ""]
+    for key in model_keys:
+        lines += [
+            f"### {key}",
+            "",
+            "| human \\ predicted | " + " | ".join(LABEL_ORDER) + " |",
+            "| --- | " + " | ".join("---" for _ in LABEL_ORDER) + " |",
+        ]
+        for actual in LABEL_ORDER:
+            values = [str(comp[key]["confusion"][actual][predicted]) for predicted in LABEL_ORDER]
+            lines.append(f"| {actual} | " + " | ".join(values) + " |")
+        lines.append("")
+    return "\n".join(lines)
 
 
 def compute_comparison(rows):
@@ -178,10 +379,57 @@ def render_confusion_png(comp, out_dir, date_str, primary, secondary):
     return p
 
 
+def cmd_evaluate(args, conn):
+    if args.sample is not None:
+        print("error: --sample is only available for pairwise comparison", file=sys.stderr)
+        return 2
+    try:
+        labels = load_human_labels(args.labels)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    model_keys = list(EVALUATION_MODELS)
+    rows, coverage = fetch_labelled_scores(conn, labels, model_keys, ticker=args.ticker)
+    if not rows:
+        missing = ", ".join(f"{key}={coverage['missing'][key]}" for key in model_keys)
+        print(
+            "error: no human-labelled rows have scores for all three models; "
+            f"run `python sentiment.py --all` (missing: {missing})",
+            file=sys.stderr,
+        )
+        return 1
+    comp = compute_evaluation(rows, model_keys)
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    date_str = utcnow().date().isoformat()
+    md_path = out_dir / f"model_evaluation_{date_str}.md"
+    md_path.write_text(
+        render_evaluation_markdown(comp, coverage, date_str, model_keys),
+        encoding="utf-8",
+    )
+    if any(coverage["missing"].values()) or coverage["unknown_ids"]:
+        print("warning: incomplete or unknown labels excluded; see report coverage", file=sys.stderr)
+    if len(coverage["text_sources"]) > 1:
+        print("warning: labelled evaluation spans multiple TEXT_SOURCE values", file=sys.stderr)
+    for key in model_keys:
+        metrics = comp[key]
+        print(
+            f"{model_tag(key)}: {metrics['n']} shared labelled rows, "
+            f"accuracy {metrics['accuracy'] * 100:.1f}%, macro F1 {metrics['macro_f1']:.3f}"
+        )
+    print(f"report: {md_path}")
+    return 0
+
+
 def cmd_compare(args):
     primary = model_tag(PRIMARY)
     secondary = model_tag(SECONDARY)
     conn = db.get_conn(args.db)
+    if args.labels is not None:
+        try:
+            return cmd_evaluate(args, conn)
+        finally:
+            conn.close()
     for m in (primary, secondary):
         sources = db.distinct_text_sources(conn, model=m)
         if len(sources) > 1:
@@ -218,11 +466,12 @@ def cmd_compare(args):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="compare_models.py",
-        description="Part 5: cardiffnlp vs distilbert disagreement report (read-only)",
+        description="Part 5: pairwise disagreement or three-model human-labelled evaluation (read-only)",
     )
     parser.add_argument("--db", default=str(db.DB_PATH), help="SQLite DB path (default: data/sentiment.db)")
     parser.add_argument("--sample", type=int, default=None,
-                        help="compare a deterministic seeded sample of N shared rows (default: all)")
+                        help="pairwise comparison: deterministic seeded sample of N shared rows (default: all)")
+    parser.add_argument("--labels", help="CSV with clean_id,label columns for three-model evaluation")
     parser.add_argument("--ticker", help="restrict to one ticker")
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="report output dir (default: reports/)")
     parser.set_defaults(func=cmd_compare)

@@ -2,9 +2,17 @@
 
 Real run: `uv run python analyze.py SLGL --force`, then `sentiment.py --all` +
 `compare_models.py --ticker SLGL`. 12 finviz headlines scraped for SLGL on
-2026-12-18, cleaned, scored by both pinned models on CPU, reported.
+2026-12-18, cleaned, scored by the two models used in that run on CPU, reported.
 Raw outputs committed under `examples/` (`SLGL_2026-12-18.md`,
 `model_comparison_2026-12-18.md`; charts `SLGL_2026-12-18_*.png`).
+
+## Evaluation status
+
+The 16.7% figure below is inter-model agreement, **not accuracy**. This run had
+no human-labelled ground truth and predates the FinBERT addition, so it does not
+establish which model performs best. `compare_models.py --labels <csv>` now
+evaluates CardiffNLP, FinBERT, and DistilBERT on identical human-labelled rows;
+no labelled evaluation result is claimed here until that dataset is supplied.
 
 ## Sentiment breakdown (cardiffnlp@3216a57, primary)
 
