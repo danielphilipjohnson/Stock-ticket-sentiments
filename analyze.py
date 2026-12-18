@@ -54,6 +54,8 @@ def stage_argv(stage, args, tickers):
 
 def cmd_run(args):
     tickers = [t.upper() for t in (scrape.DEFAULT_WATCHLIST if args.watchlist else [args.ticker])]
+    if args.watchlist:
+        scrape.warn_if_hire_trigger_watchlist(tickers)
     stages = [s.strip() for s in args.stages.split(",")] if args.stages else list(STAGES)
     unknown = [s for s in stages if s not in STAGES]
     if unknown:

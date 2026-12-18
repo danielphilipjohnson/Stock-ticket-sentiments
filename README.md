@@ -94,3 +94,13 @@ python analyze.py status                # DB health check (counts by status/mode
 Thin orchestrator: runs the stage modules in fixed order, prints a banner per
 stage, and fails fast (earlier stages keep their committed work). Every stage
 is idempotent, so re-running only fills gaps.
+
+## Hire triggers (Phase 3, named)
+
+The pipeline names its own scale-up signals; when either fires it prints
+`HIRE TRIGGER hit: ...` to stdout:
+
+| Trigger | Constant | Where |
+| --- | --- | --- |
+| Watchlist beyond 10 tickers per session | `scrape.HIRE_TRIGGER_MAX_SESSION_TICKERS = 10` | `scrape.py`, `report.py --watchlist`, `analyze.py --watchlist` |
+| CPU time per report becoming the bottleneck | `report.HIRE_TRIGGER_REPORT_CPU_BUDGET_S = 60.0` | `report.py` per ticker |

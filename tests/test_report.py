@@ -161,5 +161,39 @@ class TestCli(TempDbTestCase):
         self.assertEqual(rc, 1)
 
 
+class TestHireTriggerCpuBudget(TempDbTestCase):
+    def test_budget_constant_is_named(self):
+        self.assertEqual(report.HIRE_TRIGGER_REPORT_CPU_BUDGET_S, 60.0)
+
+    def test_warns_when_cpu_budget_exceeded(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        seed_scored(self.conn, [
+            ("SLGL shares surge", "positive", 0.9, "2026-12-03", "09:30AM", "slgl"),
+        ])
+        self.conn.close()
+        with mock.patch("report.time") as mt:
+            mt.perf_counter.side_effect = [0.0, 120.0]
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                report.main(["--db", self.db_path, "--ticker", "slgl", "--out", self.tmp.name])
+        out = buf.getvalue()
+        self.assertIn("HIRE TRIGGER", out)
+        self.assertIn("REPORT_CPU_BUDGET_S=60", out)
+
+    def test_no_warning_under_budget(self):
+        import io
+        from contextlib import redirect_stdout
+        seed_scored(self.conn, [
+            ("SLGL shares surge", "positive", 0.9, "2026-12-03", "09:30AM", "slgl"),
+        ])
+        self.conn.close()
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            report.main(["--db", self.db_path, "--ticker", "slgl", "--out", self.tmp.name])
+        self.assertNotIn("HIRE TRIGGER", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
