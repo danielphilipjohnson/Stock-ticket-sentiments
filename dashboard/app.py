@@ -54,7 +54,11 @@ def build_app(db_path, reports_dir):
             with gr.Tab("Raw articles"):
                 status = gr.Dropdown(choices=[None, "pending", "success", "bad", "blocked"], label="Status")
                 articles = gr.Dataframe(label="articles", interactive=True)
-                article_detail_md = gr.Markdown("_click a row to see the full article_")
+                with gr.Row():
+                    article_id_box = gr.Number(label="Article ID", value=None, precision=0)
+                    view_btn = gr.Button("View article")
+                article_detail_md = gr.Markdown(
+                    "_click a row (or enter an ID and press View article) to see the full article_")
             with gr.Tab("Rejected & blocked"):
                 bad = gr.Dataframe(label="bad_content + blocked fetches")
             with gr.Tab("Fundamentals"):
@@ -113,6 +117,24 @@ def build_app(db_path, reports_dir):
             detail = with_conn(queries.article_detail)(int(df.iloc[row, 0]))
             if detail is None:
                 return "_article not found_"
+            return format_article(detail)
+
+        def pick_id(a, b):
+            df = a if isinstance(a, pd.DataFrame) else (b if isinstance(b, pd.DataFrame) else None)
+            evt = b if df is a else a
+            if df is None or getattr(evt, "index", None) is None:
+                return None
+            return int(df.iloc[evt.index[0], 0])
+
+        def show_by_id(article_id):
+            if article_id is None:
+                return "_enter an article ID_"
+            detail = with_conn(queries.article_detail)(int(article_id))
+            if detail is None:
+                return "_article not found_"
+            return format_article(detail)
+
+        def format_article(detail):
             content = detail["content"] or f"_(no content fetched — status={detail['status']})_"
             return (
                 f"### #{detail['id']} {detail['headline']}\n\n"
@@ -140,7 +162,9 @@ def build_app(db_path, reports_dir):
 
         refresh.click(refresh_all, inputs=[ticker, model, status], outputs=outputs)
         demo.load(refresh_all, inputs=[ticker, model, status], outputs=outputs)
+        articles.select(pick_id, inputs=[articles], outputs=article_id_box)
         articles.select(show_article, inputs=[articles], outputs=article_detail_md)
+        view_btn.click(show_by_id, inputs=[article_id_box], outputs=article_detail_md)
     return demo
 
 
