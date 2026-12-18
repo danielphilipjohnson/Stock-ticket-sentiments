@@ -53,7 +53,7 @@ def build_app(db_path, reports_dir):
                 health = gr.Dataframe(label="Scrape health per ticker")
             with gr.Tab("Raw articles"):
                 status = gr.Dropdown(choices=[None, "pending", "success", "bad", "blocked"], label="Status")
-                articles = gr.Dataframe(label="articles")
+                articles = gr.Dataframe(label="articles", interactive=True)
                 article_detail_md = gr.Markdown("_click a row to see the full article_")
             with gr.Tab("Rejected & blocked"):
                 bad = gr.Dataframe(label="bad_content + blocked fetches")
