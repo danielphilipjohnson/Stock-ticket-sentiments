@@ -118,6 +118,27 @@ class TestParsers(unittest.TestCase):
         self.assertNotIn("Related tickers", text)
         self.assertNotIn("Europe Markets", text)
 
+    def test_extract_text_prefers_main_tag(self):
+        html = """
+        <html><body>
+        <div class="top-nav">U.S. markets open in 48m</div>
+        <main>
+          <h1>Sol-Gel Reports Full-Year 2022 Results</h1>
+          <p>The real article body text here.</p>
+        </main>
+        <footer>Copyright 2026</footer>
+        </body></html>
+        """
+        text = textutil.extract_text(html)
+        self.assertIn("Sol-Gel Reports Full-Year 2022 Results", text)
+        self.assertIn("The real article body text here.", text)
+        self.assertNotIn("markets open", text)
+        self.assertNotIn("Copyright", text)
+
+    def test_extract_text_falls_back_without_main_tag(self):
+        html = "<html><body><p>Only body content, no main tag.</p></body></html>"
+        self.assertIn("Only body content, no main tag.", textutil.extract_text(html))
+
 
 class TestPhaseA(TempDbTestCase):
     def test_ingest_inserts_and_records_run(self):
