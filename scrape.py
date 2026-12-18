@@ -20,7 +20,10 @@ from util import backoff_dt, iso, utcnow
 
 DEFAULT_COOLDOWN_HOURS = 6
 DEFAULT_CONTENT_LIMIT = 20
-BLOCKED_HTTP_STATUS = {401, 402, 403, 404, 429}
+# Redirect codes are only raised by urllib when the redirect chain loops
+# (normal redirects are followed transparently), so a raised 3xx means
+# "never succeeds" -> block, don't retry:
+BLOCKED_HTTP_STATUS = {301, 302, 303, 307, 308, 401, 402, 403, 404, 429}
 DEFAULT_WATCHLIST = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "META", "GOOGL", "AMD", "PLTR", "SLGL"]
 # Phase 3 hire trigger (named): watchlist beyond this many tickers per session
 # means the pipeline has outgrown the single-session design.

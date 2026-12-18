@@ -216,6 +216,19 @@ class TestPhaseB(TempDbTestCase):
         self.assertEqual(row["status"], "bad")
         self.assertEqual(row["last_error"], "duplicate")
 
+    def test_redirect_loop_is_blocked_not_retried(self):
+        self._seed_article()
+        results = scrape.fetch_pending_content(
+            self.conn, limit=1, sleep_per_domain=0,
+            fetcher=lambda url, timeout=0: (_ for _ in ()).throw(
+                finviz.FetchError(status=302, message="infinite loop: Found")),
+        )
+        self.assertEqual(results["blocked"], 1)
+        self.assertEqual(results["retry"], 0)
+        row = self.conn.execute("SELECT status, last_error FROM articles WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "blocked")
+        self.assertIn("302", row["last_error"])
+
     def test_blocked_status_and_retry_backoff(self):
         self._seed_article()
         results = scrape.fetch_pending_content(
