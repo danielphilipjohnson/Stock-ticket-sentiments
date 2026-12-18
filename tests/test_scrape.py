@@ -303,5 +303,31 @@ class TestCli(TempDbTestCase):
         self.assertEqual(calls, ["BAD", "SLGL"])
 
 
+class TestHireTriggerWatchlist(unittest.TestCase):
+    def test_constant_is_named_and_equals_10(self):
+        self.assertEqual(scrape.HIRE_TRIGGER_MAX_SESSION_TICKERS, 10)
+        self.assertEqual(len(scrape.DEFAULT_WATCHLIST), 10)
+
+    def test_no_warning_at_or_below_limit(self):
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            scrape.warn_if_hire_trigger_watchlist(scrape.DEFAULT_WATCHLIST)
+        self.assertNotIn("HIRE TRIGGER", buf.getvalue())
+
+    def test_warns_above_limit(self):
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        tickers = [f"T{i}" for i in range(scrape.HIRE_TRIGGER_MAX_SESSION_TICKERS + 1)]
+        with redirect_stdout(buf):
+            scrape.warn_if_hire_trigger_watchlist(tickers)
+        out = buf.getvalue()
+        self.assertIn("HIRE TRIGGER", out)
+        self.assertIn("11 tickers", out)
+        self.assertIn("MAX_SESSION_TICKERS=10", out)
+
+
 if __name__ == "__main__":
     unittest.main()

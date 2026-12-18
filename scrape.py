@@ -22,6 +22,16 @@ DEFAULT_COOLDOWN_HOURS = 6
 DEFAULT_CONTENT_LIMIT = 20
 BLOCKED_HTTP_STATUS = {401, 402, 403, 404, 429}
 DEFAULT_WATCHLIST = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "META", "GOOGL", "AMD", "PLTR", "SLGL"]
+# Phase 3 hire trigger (named): watchlist beyond this many tickers per session
+# means the pipeline has outgrown the single-session design.
+HIRE_TRIGGER_MAX_SESSION_TICKERS = 10
+
+
+def warn_if_hire_trigger_watchlist(tickers):
+    if len(tickers) > HIRE_TRIGGER_MAX_SESSION_TICKERS:
+        print(f"HIRE TRIGGER hit: {len(tickers)} tickers in session exceeds "
+              f"MAX_SESSION_TICKERS={HIRE_TRIGGER_MAX_SESSION_TICKERS} — "
+              "watchlist beyond 10 tickers per session")
 
 
 def ingest_ticker(conn, ticker, force=False, cooldown_hours=DEFAULT_COOLDOWN_HOURS,
@@ -132,6 +142,7 @@ def cmd_run(args):
 
 def cmd_watchlist(args):
     conn = db.get_conn(args.db)
+    warn_if_hire_trigger_watchlist(DEFAULT_WATCHLIST)
     for i, ticker in enumerate(DEFAULT_WATCHLIST):
         try:
             result = ingest_ticker(conn, ticker, force=args.force,

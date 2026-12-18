@@ -26,6 +26,9 @@ BIAS_NOTE = (
     "promotional coverage (especially for small biotechs like SLGL), so "
     "sentiment leans positive. Stated, not hidden."
 )
+# Phase 3 hire trigger (named): CPU time per report beyond this many seconds
+# is the bottleneck signal that the reporting stage needs more compute.
+HIRE_TRIGGER_REPORT_CPU_BUDGET_S = 60.0
 
 
 def resolve_model(model_arg):
@@ -226,6 +229,8 @@ def render_charts(rep, out_dir, ticker, date_str):
 def cmd_report(args):
     model = resolve_model(args.model)
     tickers = scrape.DEFAULT_WATCHLIST if args.watchlist else [args.ticker]
+    if args.watchlist:
+        scrape.warn_if_hire_trigger_watchlist(tickers)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     date_str = utcnow().date().isoformat()
@@ -251,7 +256,12 @@ def cmd_report(args):
             for item in rep["top"][label][:1]:
                 print(f"  top {label}: {item['headline']} ({item['confidence']:.2f})")
         print(f"  report: {md_path}" + (f" + {len(charts)} charts" if charts else ""))
-        print(f"  cpu time: {time.perf_counter() - t0:.1f}s")
+        cpu_s = time.perf_counter() - t0
+        print(f"  cpu time: {cpu_s:.1f}s")
+        if cpu_s > HIRE_TRIGGER_REPORT_CPU_BUDGET_S:
+            print(f"  HIRE TRIGGER hit: cpu time {cpu_s:.1f}s exceeds "
+                  f"REPORT_CPU_BUDGET_S={HIRE_TRIGGER_REPORT_CPU_BUDGET_S:.0f} — "
+                  "CPU time per report is the bottleneck")
         if bd["total"] == 0:
             empty_tickers.append(ticker)
             print(f"  warning: no scores yet for {ticker}")
