@@ -78,7 +78,7 @@ def build_app(db_path, reports_dir):
                 with_conn(queries.list_clean_runs)(),
                 with_conn(queries.list_scores)(t, m),
                 with_conn(queries.coverage)(),
-                with_conn(queries.label_distribution)(t, m) if t and m else {},
+                with_conn(queries.label_distribution)(t, m) if t and m else {"note": "pick a ticker and model"},
                 with_conn(queries.disagreements)(t),
                 with_conn(queries.correctness_checks)(),
                 reports_view(),
@@ -98,8 +98,11 @@ def build_app(db_path, reports_dir):
             return [(f["path"], f["name"]) for f in queries.list_reports(reports_dir)
                     if f["name"].lower().endswith((".png", ".jpg", ".jpeg"))]
 
+        def initial_load():
+            return with_conn(queries.scrape_health)()
+
         refresh.click(refresh_all, inputs=[ticker, model, status], outputs=outputs)
-        demo.load(refresh_all, inputs=[ticker, model, status], outputs=outputs)
+        demo.load(initial_load, outputs=health)
     return demo
 
 
@@ -112,7 +115,7 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
     demo = build_app(args.db, args.reports)
-    demo.launch(server_name="127.0.0.1", server_port=args.port, share=False)
+    demo.launch(server_name="127.0.0.1", server_port=args.port, share=False, show_error=True)
 
 
 if __name__ == "__main__":
